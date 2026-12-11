@@ -73,7 +73,7 @@ requires-dist = [
     { name = "matplotlib", specifier = "==3.11.2" },
     { name = "numpy", specifier = "==2.5.5" },
     { name = "safetensors", specifier = "==0.8.0" },
-    { name = "segmentation-models-pytorch", specifier = ">=0.6.0" },
+    { name = "segmentation-models-pytorch", specifier = "==0.6.0" },
     { name = "torch", specifier = "==2.14.0" },
     { name = "torch", marker = "extra == 'cpu'", specifier = "==2.14.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "alpha-adaptive-bridge", extra = "cpu" } },
     { name = "torch", marker = "extra == 'cu126'", specifier = "==2.14.0", index = "https://download.pytorch.org/whl/cu126", conflict = { package = "alpha-adaptive-bridge", extra = "cu126" } },

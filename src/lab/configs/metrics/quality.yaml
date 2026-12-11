@@ -1,0 +1,35 @@
+# Per-image restoration metrics comparing `restored` against `clean` (RGB in [0, 1]).
+# Masked regions ('watermark', 'background') require `alpha` in the dataset columns and device_tensors.
+device: "auto"
+
+train:
+  - _target_: lab.metrics.quality.ImagePSNR
+    name: psnr_wm
+    region: watermark
+  - _target_: lab.metrics.quality.ImageMAE
+    name: mae_wm
+    region: watermark
+
+inference:
+  - _target_: lab.metrics.quality.ImagePSNR
+    name: psnr_wm # primary pixel-level accuracy inside the watermark
+    region: watermark
+  - _target_: lab.metrics.quality.ImagePSNR
+    name: psnr_all # full-image PSNR (inspect per scenario: clean inflates overall mean)
+    region: all
+  - _target_: lab.metrics.quality.ImageMAE
+    name: mae_wm # robust L1 error inside the watermark
+    region: watermark
+  - _target_: lab.metrics.quality.ImageMAE
+    name: mae_bg # background preservation outside the watermark band
+    region: background
+  - _target_: lab.metrics.quality.ImageSSIM
+    name: ssim_wm # structural similarity inside the watermark (11x11 window covers seams)
+    region: watermark
+  - _target_: lab.metrics.quality.ImageSSIM
+    name: ssim_all # full-image structural similarity
+    region: all
+  - _target_: lab.metrics.quality.ImageLPIPS
+    name: lpips # perceptual distance (VGG backbone)
+    net_type: vgg
+    device: ${metrics.device}

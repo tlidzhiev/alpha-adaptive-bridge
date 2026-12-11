@@ -58,7 +58,7 @@ def main(config: DictConfig) -> None:
         metrics=metrics,
         save_path=save_path,
         batch_transforms=batch_transforms,
-        skip_model_load=False,
+        skip_model_load=config.inferencer.get('from_pretrained') is None,
     )
 
     logs = inferencer.run_inference()

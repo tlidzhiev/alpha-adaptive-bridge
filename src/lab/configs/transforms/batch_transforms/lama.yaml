@@ -1,0 +1,18 @@
+# Scale uint8 tensors from WatermarkDataset on the device:
+# corrupted and clean to [0, 1], alpha to a binary mask (LaMa mask).
+train:
+  corrupted:
+    _target_: torch.nn.Sequential
+    _args_:
+      - _target_: lab.transforms.scale.UInt8ToUnit
+  alpha:
+    _target_: torch.nn.Sequential
+    _args_:
+      - _target_: lab.transforms.scale.UInt8ToMask
+        threshold: 0.02 # same as the alpha > eps of the watermark region in the metrics
+  clean:
+    _target_: torch.nn.Sequential
+    _args_:
+      - _target_: lab.transforms.scale.UInt8ToUnit
+
+inference: ${.train}

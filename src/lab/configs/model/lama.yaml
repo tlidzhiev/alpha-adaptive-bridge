@@ -1,0 +1,4 @@
+_target_: lab.model.lama.LaMa
+checkpoint_path: checkpoints/big-lama/model.safetensors
+mask_dilate: 0
+freeze: true

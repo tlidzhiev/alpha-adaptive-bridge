@@ -1,4 +1,5 @@
 import logging
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
@@ -6,10 +7,11 @@ import torch
 from omegaconf import DictConfig
 from torch import nn
 from torch.utils.data import DataLoader
+from torchvision.utils import save_image
 from tqdm.auto import tqdm
 
-from lab.metrics.base import BaseMetric
-from lab.metrics.tracker import MetricTracker
+from lab.metrics.base import BaseMetric, PerImageMetric
+from lab.metrics.tracker import GroupedMetricTracker, MetricTracker
 from lab.model.base import BaseModel
 from lab.utils.io import get_root
 
@@ -72,6 +74,12 @@ class Inferencer(BaseRunner):
         self.eval_dataloaders = {k: v for k, v in dataloaders.items() if k != 'train'}
         self._sample_offset = 0  # index of the next saved sample in the current partition
 
+        # PNG encoding runs in background threads, overlapped with the next batches
+        self._save_workers = self.cfg_inferencer.get('save_workers', 8)
+        self._save_pool: ThreadPoolExecutor | None = None
+        self._pending_saves: list[Future] = []  # saves of the previous batch
+        self._current_saves: list[Future] = []  # saves of the current batch
+
         # Path definition
         self.save_path = get_root() / save_path
 
@@ -79,6 +87,11 @@ class Inferencer(BaseRunner):
         self.eval_metric_tracker = MetricTracker(
             *[m.name for m in self.metrics['inference']],
         )
+
+        # Optional breakdown of the metrics by a dataset column (e.g. 'scenario'): the column
+        # must be in dataset.columns; only PerImageMetric metrics are broken down.
+        self.group_by: str | None = self.cfg_inferencer.get('group_by')
+        self.group_tracker = GroupedMetricTracker()
 
         if not skip_model_load:
             # inferencer.use_ema loads the EMA (shadow) weights of the checkpoint
@@ -116,20 +129,31 @@ class Inferencer(BaseRunner):
         """
         self.model.eval()
         self.eval_metric_tracker.reset()
+        self.group_tracker.reset()
 
         self._sample_offset = 0
 
         # Create save dir
         (self.save_path / part).mkdir(exist_ok=True, parents=True)
 
-        for batch in tqdm(dataloader, desc=part):
-            self.process_batch(batch=batch, part=part)
+        with ThreadPoolExecutor(max_workers=self._save_workers) as pool:
+            self._save_pool = pool
+            try:
+                for batch in tqdm(dataloader, desc=part):
+                    self.process_batch(batch=batch, part=part)
+            finally:
+                self._wait_saves(self._pending_saves + self._current_saves)
+                self._pending_saves, self._current_saves = [], []
+                self._save_pool = None
 
         for met in self.metrics['inference']:
             self.eval_metric_tracker.update(met.name, met.compute())
             met.reset()
 
-        return self.eval_metric_tracker.result()
+        logs: dict[str, Any] = self.eval_metric_tracker.result()
+        if self.group_by is not None:
+            logs[f'by_{self.group_by}'] = self.group_tracker.result()
+        return logs
 
     def process_batch(self, batch: dict[str, Any], part: str) -> dict[str, Any]:
         """
@@ -138,32 +162,57 @@ class Inferencer(BaseRunner):
         batch = self.prepare_batch(batch, is_train=False)
 
         with self.autocast():
-            outputs = self.model(**batch)
+            # alpha is the binary GT watermark mask: the inpainting mask of LaMa
+            outputs = self.model(**batch, mask=batch['alpha'])
         batch.update(outputs)
 
+        groups = self._batch_groups(batch)
         for met in self.metrics['inference']:
-            met.update(**batch)
+            if groups is not None and isinstance(met, PerImageMetric):
+                # per_image is computed once and goes both to the total and to the groups
+                values = met.per_image(**batch)
+                met.update_values(values)
+                self.group_tracker.update(met.name, values, groups)
+            else:
+                met.update(**batch)
 
-        # Some saving logic. This is an example
-        # Use if you need to save predictions on disk
-
-        batch_size = batch['logits'].shape[0]
+        # Save restored images as PNG in background threads: one device-to-host copy per batch
+        assert self._save_pool is not None, 'process_batch must be called from _inference_part'
+        restored = batch['restored'].detach().float().cpu()
+        batch_size = restored.shape[0]
         current_id = self._sample_offset
         self._sample_offset += batch_size
 
-        for i in range(batch_size):
-            # Clone because of https://github.com/pytorch/pytorch/issues/1995
-            logits = batch['logits'][i].clone()
-            label = batch['label'][i].clone()
-            pred_label = logits.argmax(dim=-1)
-
-            output_id = current_id + i
-            output = {
-                'pred_label': pred_label,
-                'label': label,
-            }
-
-            # You can use safetensors or other lib here
-            torch.save(output, self.save_path / part / f'output_{output_id}.pth')
+        # Wait for the batch before the previous one: at most two batches are held in memory
+        self._wait_saves(self._pending_saves)
+        self._pending_saves = self._current_saves
+        self._current_saves = [
+            self._save_pool.submit(
+                save_image,
+                tensor=restored[i],
+                fp=self.save_path / part / f'{current_id + i}.png',
+            )
+            for i in range(batch_size)
+        ]
 
         return batch
+
+    def _batch_groups(self, batch: dict[str, Any]) -> list[str] | None:
+        """Group labels of the batch images from the 'group_by' column, or None if it is off."""
+        if self.group_by is None:
+            return None
+        if self.group_by not in batch:
+            raise KeyError(
+                f"inferencer.group_by='{self.group_by}' is not in the batch: "
+                f'add it to dataset.<partition>.columns'
+            )
+        groups = [str(g) for g in batch[self.group_by]]
+        self.group_tracker.count(groups)
+        return groups
+
+    @staticmethod
+    def _wait_saves(futures: list[Future]) -> None:
+        """Wait for the saves to finish and re-raise the first error."""
+        wait(futures)
+        for future in futures:
+            future.result()

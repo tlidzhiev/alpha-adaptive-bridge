@@ -1,0 +1,13 @@
+_target_: lab.model.sdxl_inpaint.SDXLInpaint
+model_id: diffusers/stable-diffusion-xl-1.0-inpainting-0.1
+lora_path: null # LoRA dir/file (relative to the project root) to evaluate a fine-tuned model
+resolution: 1024 # SDXL is trained at 1024: images are upscaled and the output is downscaled back
+mask_dilate: 4
+num_inference_steps: 20 # Euler; the pipeline runs int(20 * strength) = 19 of them
+guidance_scale: 8.0
+strength: 0.99 # 1.0 degrades this checkpoint
+prompt: ""
+negative_prompt: "watermark, text, logo, signature, caption"
+seed: 42
+free_text_encoders: true # prompts are fixed: encode once, then drop the text encoders (~1.6 GB)
+device: auto # device for the one-time prompt encoding: auto = CUDA if available, else CPU

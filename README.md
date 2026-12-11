@@ -1,43 +1,43 @@
-# Research Project Template
+# Alpha-Adaptive-Bridge: Alpha-Adaptive Pixel Bridge for Overlay and Watermark Removal
 
 <p align="center">
-  <a href="#about">About</a> •
   <a href="#installation">Installation</a> •
   <a href="#how-to-use">How To Use</a> •
-  <a href="#examples">Examples</a> •
   <a href="#credits">Credits</a>
 </p>
-
-## About
-
-This repository is a template for PyTorch research projects. It provides Hydra-based configs, a trainer with EMA, mixed precision (AMP), gradient accumulation, checkpointing, resuming and early stopping, an inferencer, and CometML experiment tracking. MNIST classification with a small MLP is included as a working example.
 
 ## Installation
 
 ### Requirements
-- Python 3.15.2
-- CUDA 13.0+ (optional, for GPU support)
+- Python 3.12.11
+- CUDA 12.6 (optional, for GPU support)
 
 ### Setup
 
 ```bash
 # Clone the repository
-git clone https://github.com/tlidzhiev/research-project-template.git
-cd research-project-template
+git clone https://github.com/tlidzhiev/alpha-adaptive-bridge.git
+cd alpha-adaptive-bridge
 
 # Install uv (if not already installed)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # Create virtual environment
-uv venv --python 3.15.2
+uv venv --python 3.12.11
 source .venv/bin/activate
 
-# Install dependencies via uv
-uv sync --all-groups
+# Install dependencies via uv; pick one PyTorch build:
+uv sync --all-groups                  # PyTorch from PyPI (macOS: CPU/MPS)
+uv sync --all-groups --extra cu126    # CUDA 12.6 (Linux/Windows)
+uv sync --all-groups --extra cpu      # CPU-only (Linux/Windows), smaller download
 
 # Install pre-commit
 pre-commit install
 ```
+
+`uv run` re-syncs the environment before every command, so pass the same extra to it
+(`uv run --extra cu126 train ...`) or skip the sync with `uv run --no-sync ...` / `UV_NO_SYNC=1`.
+Otherwise it switches PyTorch back to the PyPI build.
 
 ### CometML Configuration
 
@@ -63,38 +63,6 @@ uv run <script> -cn=CONFIG_NAME HYDRA_CONFIG_ARGUMENTS
 - `<script>`: Use `train` for training or `inference` for inference
 - `CONFIG_NAME`: A config file from `src/lab/configs` (`train` and `inference` by default)
 - `HYDRA_CONFIG_ARGUMENTS`: Optional Hydra overrides
-
-MNIST is downloaded and indexed into `data/mnist` on the first run. Runs are saved to `logs/{project_name}/{run_name}`, with checkpoints in the `checkpoints` subdirectory.
-
-## Examples
-
-Train the baseline model with online logging:
-
-```bash
-uv run train writer.run_name=baseline writer.mode=online
-```
-
-Train with the best-checkpoint selection and early stopping on the test accuracy:
-
-```bash
-uv run train writer.run_name=baseline trainer.monitor="max test_AccuracyMetric" trainer.early_stop=3
-```
-
-Training runs for `trainer.total_steps` optimizer steps. Validation runs every
-`trainer.eval_every_steps`; periodic checkpoints are written after an evaluation when
-`trainer.checkpoint_every_steps` is reached. A new best checkpoint is saved after any
-evaluation that improves the monitored metric. Resume from a checkpoint of the same run:
-
-```bash
-uv run train writer.run_name=baseline trainer.resume_from=checkpoint-step-1000.pth
-```
-
-Evaluate the best checkpoint with the EMA weights and save the predictions to `data/saved/baseline`:
-
-```bash
-uv run inference inferencer.from_pretrained=logs/research-project-template/baseline/checkpoints/model-best.pth \
-  inferencer.use_ema=true inferencer.save_path=baseline
-```
 
 ## Credits
 

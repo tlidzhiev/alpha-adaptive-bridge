@@ -1,12 +1,12 @@
 [project]
-name = "research-project-template"
+name = "alpha-adaptive-bridge"
 version = "0.1.0"
-description = "Template for my research projects"
+description = "Alpha-Adaptive Pixel Bridge for Overlay and Watermark Removal"
 readme = "README.md"
 authors = [
     { name = "tlidzhiev", email = "trlidzhiev@gmail.com" }
 ]
-requires-python = "==3.15.2"
+requires-python = "==3.12.11"
 dependencies = [
     "comet-ml==3.59.0",
     "datasets==5.2.0",
@@ -14,10 +14,40 @@ dependencies = [
     "matplotlib==3.11.2",
     "numpy==2.5.5",
     "safetensors==0.8.0",
-    "torch==2.15.0",
+    "torch==2.14.0",
     "torchmetrics==1.9.0",
-    "torchvision==0.29.2",
+    "torchvision==0.29.0",
     "tqdm==4.70.1",
+    "transformers==5.27.0",
+]
+
+[project.optional-dependencies]
+# PyTorch build: pick at most one. Without an extra, torch comes from PyPI
+# (CPU/MPS on macOS, the default CUDA build on Linux).
+cpu = ["torch==2.14.0", "torchvision==0.29.0"]
+cu126 = ["torch==2.14.0", "torchvision==0.29.0"]  # Linux/Windows only: no macOS wheels
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cu126" }]]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu126", extra = "cu126" },
+]
+torchvision = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu126", extra = "cu126" },
 ]
 
 [dependency-groups]
@@ -46,3 +76,13 @@ quote-style = "single"
 
 [tool.ruff]
 line-length = 100
+
+[tool.ty.project-manager]
+# Do not ask `uv workspace metadata` for the project: it enables all extras at once and fails on
+# the conflicting cpu / cu126 extras.
+project = "none"
+
+[tool.ty.environment]
+# Without uv metadata, point ty at the project venv explicitly (the pre-commit hook runs in its
+# own environment and would not see torch & co otherwise).
+python = "./.venv"

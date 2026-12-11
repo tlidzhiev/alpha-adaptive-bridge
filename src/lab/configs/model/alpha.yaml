@@ -1,0 +1,8 @@
+_target_: lab.model.alpha.AlphaHead
+encoder_name: tu-convnext_tiny.dinov3_lvd1689m
+pretrained: true
+alpha_bias_init: -2.0 # start with alpha ≈ 0.12: most pixels are background
+encoder_lr_mult: 0.1 # encoder lr = optimizer.lr * encoder_lr_mult
+freeze_encoder: true # train only the decoder; the encoder keeps its pretrained features
+input_mean: [0.485, 0.456, 0.406] # normalization of the encoder's pretraining (ImageNet)
+input_std: [0.229, 0.224, 0.225]

@@ -42,3 +42,45 @@ class BaseMetric:
 
     def __repr__(self) -> str:
         return self.__str__()
+
+
+class PerImageMetric(BaseMetric):
+    """
+    A metric computed per image and averaged over all valid images since the last reset,
+    so every image weighs the same regardless of its watermark size.
+
+    Subclasses implement `per_image(**batch) -> torch.Tensor` returning shape `(B,)`,
+    using `nan` for samples that should be skipped (e.g. an empty watermark region).
+    """
+
+    def __init__(self, name: str | None = None) -> None:
+        super().__init__(name=name)
+        self.reset()
+
+    def per_image(self, *args, **kwargs) -> torch.Tensor:
+        """Metric value of every image in the batch, shape (B,), with NaN for skipped images."""
+        raise NotImplementedError(f'{type(self).__name__} must implement per_image method.')
+
+    @torch.no_grad()
+    def __call__(self, **kwargs) -> torch.Tensor:
+        values = self.per_image(**kwargs)
+        valid = values[~values.isnan()]
+        return valid.mean() if valid.numel() > 0 else values.new_tensor(0.0)
+
+    @torch.no_grad()
+    def update_values(self, values: torch.Tensor) -> None:
+        """Accumulate precomputed per-image values of shape (B,), skipping NaNs."""
+        valid = values[~values.isnan()]
+        self._sum = self._sum + valid.sum()
+        self._count += valid.numel()
+
+    @torch.no_grad()
+    def update(self, **kwargs) -> None:
+        self.update_values(self.per_image(**kwargs))
+
+    def compute(self) -> torch.Tensor | float:
+        return self._sum / self._count if self._count > 0 else 0.0
+
+    def reset(self) -> None:
+        self._sum: torch.Tensor | float = 0.0
+        self._count = 0

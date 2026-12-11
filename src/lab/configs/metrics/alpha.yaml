@@ -1,0 +1,27 @@
+# Averaged per image, so every image weighs the same regardless of its watermark size.
+# PSNR needs `clean` in the dataset columns and device_tensors.
+device: "auto"
+train:
+  - _target_: lab.metrics.watermark.AlphaMAE
+    name: alpha_mae_wm
+    region: watermark
+  - _target_: lab.metrics.watermark.RemovalPSNR
+    name: psnr_removal
+    source: pred
+
+inference:
+  - _target_: lab.metrics.watermark.AlphaMAE
+    name: alpha_mae_wm # how well the watermark is found
+    region: watermark
+  - _target_: lab.metrics.watermark.AlphaMAE
+    name: alpha_mae_bg # false positives on the clean background
+    region: background
+  - _target_: lab.metrics.watermark.RemovalPSNR
+    name: psnr_removal # restored with predicted alpha and W
+    source: pred
+  - _target_: lab.metrics.watermark.RemovalPSNR
+    name: psnr_oracle # restored with GT alpha and W: the ceiling
+    source: gt
+  - _target_: lab.metrics.watermark.RemovalPSNR
+    name: psnr_input # corrupted image as is: the floor
+    source: input

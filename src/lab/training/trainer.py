@@ -3,14 +3,12 @@ from typing import Any
 import torch
 from torchvision.utils import make_grid
 
-from lab.logger.image import caption_image
-
 from .base import BaseTrainer
 
 
 class Trainer(BaseTrainer):
     """
-    Trainer for image classification models.
+    Trainer for the alpha head (watermark alpha and color prediction).
     """
 
     def process_batch(self, batch: dict[str, Any], part: str) -> dict[str, Any]:
@@ -48,16 +46,29 @@ class Trainer(BaseTrainer):
     @torch.no_grad()
     def _log_batch(self, batch: dict[str, Any], part: str) -> None:
         """
-        Log a grid of the first images of the batch, each captioned with its true and
-        predicted class (green if the prediction is correct, red otherwise).
-        """
-        num_images = min(self.cfg_trainer.log_images, len(batch['img']))
-        labels = batch['label'][:num_images].tolist()
-        preds = batch['logits'][:num_images].argmax(dim=-1).tolist()
+        Log a grid with one row per image:
+        corrupted | alpha | alpha_hat | alpha * W | alpha_hat * W_hat.
 
-        tiles = [
-            caption_image(img, f'true {label} | pred {pred}', 'green' if label == pred else 'red')
-            for img, label, pred in zip(batch['img'][:num_images], labels, preds, strict=True)
+        W is shown premultiplied by alpha because it is undefined where alpha == 0.
+        """
+        n = min(self.cfg_trainer.log_images, len(batch['corrupted']))
+
+        def to_unit(x: torch.Tensor) -> torch.Tensor:  # [-1, 1] -> [0, 1]
+            return (x[:n].detach().float().cpu() + 1) / 2
+
+        def gray(x: torch.Tensor) -> torch.Tensor:  # (n, 1, H, W) -> (n, 3, H, W)
+            return x[:n].detach().float().cpu().expand(-1, 3, -1, -1)
+
+        alpha_gt, alpha_hat = gray(batch['alpha']), gray(batch['alpha_hat'])
+        columns = [
+            to_unit(batch['corrupted']),
+            alpha_gt,
+            alpha_hat,
+            alpha_gt * to_unit(batch['watermark']),
+            alpha_hat * to_unit(batch['watermark_hat']),
         ]
-        grid = make_grid(tiles, nrow=8, padding=2, pad_value=255)
-        self.writer.add_image('predictions', grid.permute(1, 2, 0).numpy())
+        # (n, 5, 3, H, W) -> (n * 5, 3, H, W), row-major: one sample per row
+        tiles = torch.stack(columns, dim=1).flatten(0, 1).clamp(0, 1)
+        grid = make_grid(tiles, nrow=len(columns), padding=2, pad_value=1.0)
+        image = (grid.permute(1, 2, 0) * 255).round().to(torch.uint8).numpy()
+        self.writer.add_image('predictions', image)

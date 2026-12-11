@@ -1,0 +1,8 @@
+# Validation split only (for inference).
+val:
+  _target_: lab.dataset.watermark.WatermarkDataset
+  split: val
+  repo_id: tlidzhiev/otr-watermarks
+  columns: [corrupted, clean, alpha, watermark, scenario] # scenario: for inferencer.group_by
+  revision: null
+  num_proc: 16

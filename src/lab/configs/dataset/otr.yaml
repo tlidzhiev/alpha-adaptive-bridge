@@ -1,0 +1,18 @@
+# Watermark removal dataset from the Hugging Face Hub (built by scripts/process_otr.py).
+# Images come as uint8; they are scaled by transforms/batch_transforms/otr.yaml.
+# The HF token is taken from HF_TOKEN or `huggingface-cli login`, never put it here.
+train:
+  _target_: lab.dataset.watermark.WatermarkDataset
+  split: train
+  repo_id: tlidzhiev/otr-watermarks
+  columns: [corrupted, clean, alpha, watermark]
+  revision: null # pin a commit to fix the data version
+  num_proc: 16 # parallel download / conversion to Arrow on the first run
+
+val:
+  _target_: lab.dataset.watermark.WatermarkDataset
+  split: val
+  repo_id: tlidzhiev/otr-watermarks
+  columns: [corrupted, clean, alpha, watermark]
+  revision: null
+  num_proc: 16

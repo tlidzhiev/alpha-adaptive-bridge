@@ -1,0 +1,4 @@
+_target_: torch.optim.AdamW
+lr: 1.0e-3 # decoder lr; the encoder uses lr * model.encoder_lr_mult
+weight_decay: 0.01 # not applied to biases and norms (see AlphaHead.param_groups)
+fused: true

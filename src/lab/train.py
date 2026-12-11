@@ -43,10 +43,17 @@ def main(config: DictConfig) -> None:
     model = instantiate(config.model).to(device)
     logger.info(f'Model:\n{model}')
 
-    optimizer = instantiate(
-        config.optimizer,
-        params=[p for p in model.parameters() if p.requires_grad],
-    )
+    # A model may define its own param groups (e.g. a lower lr for a pretrained encoder);
+    # they take the base lr and weight decay from the optimizer config.
+    if hasattr(model, 'param_groups'):
+        params = model.param_groups(
+            lr=config.optimizer.lr,
+            weight_decay=config.optimizer.get('weight_decay', 0.0),
+        )
+    else:
+        params = [p for p in model.parameters() if p.requires_grad]
+    # Hydra would wrap a list of param-group dicts into a DictConfig, so pass params to the partial.
+    optimizer = instantiate(config.optimizer, _partial_=True)(params)
     logger.info(f'Optimizer:\n{optimizer}')
     lr_scheduler = get_lr_scheduler(
         config=config,

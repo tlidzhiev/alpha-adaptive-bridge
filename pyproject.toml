@@ -1,0 +1,67 @@
+[project]
+name = "alpha-adaptive-bridge"
+version = "0.1.0"
+description = "Alpha-Adaptive Pixel Bridge for Overlay and Watermark Removal"
+readme = "README.md"
+authors = [
+    { name = "tlidzhiev", email = "trlidzhiev@gmail.com" }
+]
+requires-python = "==3.12.11"
+dependencies = [
+    "accelerate==1.16.0",
+    "bitsandbytes==0.51.0",
+    "comet-ml==3.59.0",
+    "datasets==5.2.0",
+    "diffusers==0.43.0",
+    "gdown==6.5.2",
+    "hydra-core==1.3.8",
+    "matplotlib>=3.11.2",
+    "numpy==2.5.5",
+    "peft==0.22.0",
+    "safetensors==0.8.0",
+    "torch==2.14.0",
+    "torchmetrics==1.9.0",
+    "torchvision==0.29.0",
+    "tqdm==4.70.1",
+    "transformers==5.27.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel==7.4.0",
+    "ipywidgets==8.1.9",
+    "jupyter==1.1.1",
+    "pre-commit==4.7.0",
+    "ruff==0.17.6",
+    "ty==0.0.113",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "lab"
+
+[project.scripts]
+inference = "lab.inference:main"
+train = "lab.train_i2sb:main"
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.ruff]
+line-length = 100
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchvision = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]

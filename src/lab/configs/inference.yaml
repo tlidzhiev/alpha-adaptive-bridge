@@ -1,0 +1,17 @@
+hydra:
+  run:
+    dir: ${output_dir}
+
+defaults:
+  - _self_
+  - dataset: otr_test
+  - dataloader: default
+  - model: i2sb
+  - transforms: ${model}
+
+run_name: i2sb
+output_dir: outputs/${run_name}
+partitions: null # Optional list of dataset partitions to run, e.g. [test]
+seed: 42
+precision: bf16 # "fp32" | "bf16" | "fp16"
+save_grid: false # Also save side-by-side comparison grids (corrupted | preds | clean)

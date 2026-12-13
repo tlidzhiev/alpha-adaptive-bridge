@@ -1,0 +1,6 @@
+checkpoint_path: checkpoints/inpaint-freeform2030
+nfe: [1, 2, 4, 8, 10]
+clip_denoised: true
+use_mask: true
+mask_eps: 0.02
+mask_dilate: 0

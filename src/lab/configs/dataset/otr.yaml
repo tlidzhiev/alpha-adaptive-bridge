@@ -1,0 +1,11 @@
+train:
+  _target_: lab.dataset.watermark.WatermarkDataset
+  split: train
+  repo_id: tlidzhiev/otr-watermarks
+  columns: [name, clean, corrupted, alpha]
+
+val:
+  _target_: lab.dataset.watermark.WatermarkDataset
+  split: val
+  repo_id: tlidzhiev/otr-watermarks
+  columns: [name, clean, corrupted, alpha]

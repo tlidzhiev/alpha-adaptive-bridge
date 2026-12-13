@@ -1,0 +1,3 @@
+_target_: diffusers.optimization.get_scheduler
+name: cosine
+num_warmup_steps: 500

@@ -1,0 +1,58 @@
+hydra:
+  run:
+    dir: ${writer.log_dir}
+
+defaults:
+  - dataset: otr
+  - dataloader: default
+  - model: i2sb
+  - lora: none
+  - transforms: ${model}
+  - metrics: default
+  - optimizer: adamw8bit
+  - lr_scheduler: cosine
+  - writer: cometml
+  - _self_
+
+model:
+  # Optional override over checkpoint's i2sb_config.json (set true to concat [xt, x1])
+  cond_x1: null
+  use_mask: false
+
+trainer:
+  # Steps
+  total_steps: 10000 # total optimizer steps
+  eval_every_steps: 1000 # validation frequency; also defines metric reporting windows
+  checkpoint_every_steps: 1000 # periodic checkpoint frequency
+  grad_accum_steps: 1 # batches per optimizer step (effective batch size = batch_size * grad_accum_steps)
+
+  # Logging
+  log_step: 100 # optimizer steps between train logs
+  log_images: 4 # images in the logged grid of predictions
+
+  # Checkpoints
+  checkpoint_dir: ${writer.log_dir}/checkpoints
+  resume_from: null # null or checkpoint file name inside checkpoint_dir (*.pth)
+  from_pretrained: null # null or path to the model checkpoint (*.pth file)
+  only_best: false # true to save only model-best.pth (requires monitor)
+  monitor: "max val_psnr" # "off" or "max/min metric_name"
+  early_stop: null # evaluations without improvement before stopping
+  gradient_checkpointing: false
+
+  # Hardware and numerics
+  device: "auto" # device name or "auto"
+  use_bfloat16: true
+  use_tf32: true # TF32 for fp32 matmul/conv on Ampere+ (faster, ~1e-3 rel. error); false = full fp32
+  compile: null # null (eager) or torch.compile kwargs, e.g. {mode: default, fullgraph: false}
+  skip_oom: true
+  max_grad_norm: null
+
+  # Run
+  seed: 42
+  override: false # overwrite an existing run dir with the same writer.run_name
+  ema:
+    enabled: true
+    decay: 0.999
+
+  t_min: 1 # Sample step in [t_min, num_timesteps - 1]
+  val_nfe: 4

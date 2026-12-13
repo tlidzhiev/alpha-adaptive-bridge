@@ -1,0 +1,4 @@
+defaults:
+  - batch_transforms: i2sb
+  - instance_transforms: default
+  - _self_

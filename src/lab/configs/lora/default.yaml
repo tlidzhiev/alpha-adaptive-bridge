@@ -1,0 +1,7 @@
+_target_: peft.LoraConfig
+_convert_: all
+r: 16
+lora_alpha: 16
+lora_dropout: 0.0
+target_modules: [to_q, to_k, to_v, to_out.0]
+modules_to_save: null # Optional list of module names (e.g. [conv_in, conv_out])

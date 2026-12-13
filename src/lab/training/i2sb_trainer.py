@@ -15,7 +15,7 @@ from torchvision.utils import make_grid
 
 from lab.logger.base import BaseWriter
 from lab.logger.image import caption_image
-from lab.metrics.base import BaseMetric
+from lab.metrics.base import BaseMetric, PerImageMetric
 from lab.model.i2sb import I2SBBridge
 from lab.utils.io import write_json
 
@@ -56,8 +56,6 @@ class I2SBTrainer(BaseTrainer):
         self.cond_x1 = bool(i2sb_cfg['cond_x1'])
         self.clip_denoised = bool(config.model.get('clip_denoised', True))
         self.use_mask = bool(config.model.get('use_mask', False))
-        self.mask_eps = float(config.model.get('mask_eps', 0.02))
-        self.mask_dilate = int(config.model.get('mask_dilate', 0))
 
         self.t_min = int(self.cfg_trainer.t_min)
         self.val_nfe = int(self.cfg_trainer.val_nfe)
@@ -79,7 +77,7 @@ class I2SBTrainer(BaseTrainer):
 
     def _train_forward(self, batch: dict[str, Any]) -> dict[str, Any]:
         x0 = batch['clean']
-        x1, _ = self._prepare_corrupted(batch)
+        x1, mask = self._prepare_corrupted(batch)
         step_t = torch.randint(
             low=self.t_min,
             high=self.bridge.num_timesteps,
@@ -87,12 +85,19 @@ class I2SBTrainer(BaseTrainer):
             device=self.device,
         )
         xt = self.bridge.q_sample(step_t, x0, x1)
+        if mask is not None:
+            xt = (1.0 - mask) * x1 + mask * xt
         target = self.bridge.compute_label(step_t, x0, xt)
         model_in = torch.cat([xt, x1], dim=1) if self.cond_x1 else xt
         timesteps = self.bridge.noise_levels[step_t]
         with self.autocast():
             pred = self.model(model_in, timesteps).sample
-            loss = F.mse_loss(pred.float(), target.float())
+            if mask is not None:
+                sq_err = (pred.float() - target.float()).square() * mask
+                denom = (mask.sum() * pred.shape[1]).clamp_min(1.0)
+                loss = sq_err.sum() / denom
+            else:
+                loss = F.mse_loss(pred.float(), target.float())
         return {'loss': loss}
 
     def _eval_forward(self, batch: dict[str, Any]) -> dict[str, Any]:
@@ -121,11 +126,17 @@ class I2SBTrainer(BaseTrainer):
             batch.update(self._eval_forward(batch))
 
         for met in self.metrics['train' if is_train else 'inference']:
-            val = met(**batch)
-            metric_tracker.update(
-                met.name,
-                val.detach() if isinstance(val, torch.Tensor) else val,
-            )
+            if isinstance(met, PerImageMetric):
+                values = met.per_image(**batch)
+                valid = values[~values.isnan()]
+                if valid.numel() > 0:
+                    metric_tracker.update(met.name, valid.mean().detach(), n=valid.numel())
+            else:
+                val = met(**batch)
+                metric_tracker.update(
+                    met.name,
+                    val.detach() if isinstance(val, torch.Tensor) else val,
+                )
         return batch
 
     @torch.no_grad()

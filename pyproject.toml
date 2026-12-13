@@ -45,7 +45,8 @@ module-name = "lab"
 
 [project.scripts]
 inference = "lab.inference:main"
-train = "lab.train:main"
+train-i2sb = "lab.train_i2sb:main"
+train-alpha-bridge = "lab.train_alpha_bridge:main"
 
 [tool.ruff.format]
 quote-style = "single"

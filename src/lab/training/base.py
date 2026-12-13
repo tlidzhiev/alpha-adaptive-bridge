@@ -380,6 +380,8 @@ class BaseTrainer(BaseRunner):
         Evaluate on all eval dataloaders (with EMA weights if available); the logs are
         prefixed with the dataloader name.
         """
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         logs: dict[str, float] = {}
         with self._ema_scope():
             for part, loader in self.eval_dataloaders.items():

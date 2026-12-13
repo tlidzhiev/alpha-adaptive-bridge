@@ -1,0 +1,28 @@
+checkpoint_path: checkpoints/inpaint-freeform2030
+
+# UNet input conditioning: [xt, (corrupted J), (2*alpha - 1)] -> 7 channels by default
+cond_x1: true
+cond_alpha: true
+
+# Per-pixel bridge variance: c(alpha) = c_min + (1 - c_min) * alpha**variance_gamma
+adaptive_variance: true
+variance_gamma: 2.0
+c_min: 0.0
+
+# Continuous endpoint prior: x1 = (1 - phi) * J + phi * eps, phi = clamp((a - tau)/(1 - tau), 0, 1)**p
+adaptive_endpoint: true
+endpoint_tau: 0.6
+endpoint_power: 2.0
+
+# Fallback when adaptive_variance is false (null = inherit from checkpoint's i2sb_config.json)
+ot_ode: null
+
+# Alpha-weighted training loss: w = bg + wm * 1[alpha > mask_eps] + opaque * alpha^2
+mask_eps: 0.02
+loss_bg_weight: 1.0
+loss_wm_weight: 4.0
+loss_opaque_weight: 2.0
+alpha_jitter: 0.0
+
+clip_denoised: true
+nfe: [1, 2, 4, 8, 10]

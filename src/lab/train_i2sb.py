@@ -7,7 +7,7 @@ from omegaconf import DictConfig, OmegaConf
 from lab.dataset.utils import get_dataloaders
 from lab.logger.base import BaseWriter
 from lab.model.i2sb import build_i2sb_for_training
-from lab.training import I2SBTrainer
+from lab.training.i2sb_trainer import I2SBTrainer
 from lab.utils.init import set_tf32, setup_saving_and_logging
 from lab.utils.io import get_root
 
@@ -15,7 +15,7 @@ from lab.utils.io import get_root
 @hydra.main(
     version_base='1.3',
     config_path=str(get_root() / 'src/lab/configs'),
-    config_name='train',
+    config_name='train_i2sb',
 )
 def main(config: DictConfig) -> None:
     """

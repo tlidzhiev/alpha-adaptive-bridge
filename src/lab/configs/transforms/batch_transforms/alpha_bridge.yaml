@@ -1,0 +1,55 @@
+train:
+  corrupted:
+    _target_: torchvision.transforms.v2.Compose
+    transforms:
+      - _target_: torchvision.transforms.v2.ToDtype
+        dtype:
+          _target_: hydra.utils.get_object
+          path: torch.float32
+        scale: true
+      - _target_: torchvision.transforms.v2.Normalize
+        mean: [0.5, 0.5, 0.5]
+        std: [0.5, 0.5, 0.5]
+
+  clean:
+    _target_: torchvision.transforms.v2.Compose
+    transforms:
+      - _target_: torchvision.transforms.v2.ToDtype
+        dtype:
+          _target_: hydra.utils.get_object
+          path: torch.float32
+        scale: true
+      - _target_: torchvision.transforms.v2.Normalize
+        mean: [0.5, 0.5, 0.5]
+        std: [0.5, 0.5, 0.5]
+
+  alpha:
+    _target_: lab.transforms.mask.AlphaToFloat
+
+inference:
+  corrupted:
+    _target_: torchvision.transforms.v2.Compose
+    transforms:
+      - _target_: torchvision.transforms.v2.ToDtype
+        dtype:
+          _target_: hydra.utils.get_object
+          path: torch.float32
+        scale: true
+      - _target_: torchvision.transforms.v2.Normalize
+        mean: [0.5, 0.5, 0.5]
+        std: [0.5, 0.5, 0.5]
+
+  clean:
+    _target_: torchvision.transforms.v2.Compose
+    transforms:
+      - _target_: torchvision.transforms.v2.ToDtype
+        dtype:
+          _target_: hydra.utils.get_object
+          path: torch.float32
+        scale: true
+      - _target_: torchvision.transforms.v2.Normalize
+        mean: [0.5, 0.5, 0.5]
+        std: [0.5, 0.5, 0.5]
+
+  alpha:
+    _target_: lab.transforms.mask.AlphaToFloat

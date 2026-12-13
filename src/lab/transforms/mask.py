@@ -3,6 +3,17 @@ import torch.nn.functional as F
 from torch import nn
 
 
+class AlphaToFloat(nn.Module):
+    """Convert an alpha tensor (`uint8 [0, 255]` or `float [0, 1]`) to `(B, 1, H, W)` float32 in `[0, 1]`."""
+
+    def forward(self, alpha: torch.Tensor) -> torch.Tensor:
+        if alpha.ndim == 3:
+            alpha = alpha.unsqueeze(1)
+        if not alpha.is_floating_point():
+            return alpha.float().div(255.0).clamp(0.0, 1.0)
+        return alpha.float().clamp(0.0, 1.0)
+
+
 class AlphaToMask(nn.Module):
     """Convert an alpha tensor (`uint8 [0, 255]` or `float [0, 1]`) to `(B, 1, H, W)` binary mask."""
 

@@ -1,6 +1,9 @@
 checkpoint_path: checkpoints/inpaint-freeform2030
+# Optional overrides over checkpoint's i2sb_config.json
+cond_x1: true
+ot_ode: null # null = inherit from checkpoint's i2sb_config.json
 nfe: [1, 2, 4, 8, 10]
 clip_denoised: true
-use_mask: true
+use_mask: false
 mask_eps: 0.02
 mask_dilate: 0

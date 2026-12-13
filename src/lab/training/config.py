@@ -67,7 +67,7 @@ class TrainerConfig:
     ema: EMAConfig | None = None
 
     # Diffusion
-    t_min: int = 1
+    t_min: int = 0
     val_nfe: int = 4
 
     def __post_init__(self) -> None:

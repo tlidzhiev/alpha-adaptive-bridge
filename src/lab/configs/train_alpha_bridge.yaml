@@ -1,7 +1,7 @@
 # @package _global_
 
 defaults:
-  - train
+  - train_i2sb
   - override /model: alpha_bridge
   - override /transforms: alpha_bridge
   - _self_

@@ -7,6 +7,7 @@ id_length: 32 # length of the generated run id (Comet requires 32-50 alphanumeri
 mode: offline # online, offline
 log_code: false
 log_graph: false
+log_assets: false
 auto_metric_logging: false
 auto_param_logging: false
 log_dir: logs/${writer.project_name}/${writer.run_name}

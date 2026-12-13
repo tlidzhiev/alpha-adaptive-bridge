@@ -81,10 +81,10 @@ class I2SBBridge:
         """Construct an `I2SBBridge` from a converted `i2sb_config.json` dict."""
         return cls(
             num_timesteps=int(i2sb_cfg.get('interval', 1000)),
-            beta_max=float(i2sb_cfg.get('beta_max', 1.0)),
+            beta_max=float(i2sb_cfg.get('beta_max', 0.3)),
             t0=float(i2sb_cfg.get('t0', 1e-4)),
             t1=float(i2sb_cfg.get('T', 1.0)),
-            ot_ode=bool(i2sb_cfg.get('ot_ode', True)),
+            ot_ode=bool(i2sb_cfg.get('ot_ode', False)),
             device=device,
         )
 
@@ -227,6 +227,7 @@ def build_i2sb_for_training(
     checkpoint_path: str | Path,
     device: torch.device,
     cond_x1: bool | None = None,
+    ot_ode: bool | None = None,
     gradient_checkpointing: bool = False,
     lora_config: LoraConfig | None = None,
 ) -> tuple[UNet2DModel | PeftModel, I2SBBridge, dict[str, Any]]:
@@ -237,6 +238,10 @@ def build_i2sb_for_training(
         bool(cond_x1) if cond_x1 is not None else bool(i2sb_cfg.get('cond_x1', False))
     )
     i2sb_cfg['cond_x1'] = effective_cond_x1
+
+    if ot_ode is not None:
+        i2sb_cfg['ot_ode'] = bool(ot_ode)
+        bridge.ot_ode = bool(ot_ode)
 
     target_in_channels = 6 if effective_cond_x1 else 3
     if orig_in_channels != target_in_channels:

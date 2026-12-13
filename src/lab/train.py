@@ -60,7 +60,8 @@ def main(config: DictConfig) -> None:
     model, bridge, i2sb_cfg = build_i2sb_for_training(
         checkpoint_path=config.model.checkpoint_path,
         device=device,
-        cond_x1=config.model.get('cond_x1') if config.model.get('cond_x1') is not None else None,
+        cond_x1=config.model.get('cond_x1'),
+        ot_ode=config.model.get('ot_ode'),
         gradient_checkpointing=bool(config.trainer.gradient_checkpointing),
         lora_config=lora_cfg,
     )
@@ -77,7 +78,8 @@ def main(config: DictConfig) -> None:
         total = sum(p.numel() for p in model.parameters())
         pct = 100.0 * trainable / total if total else 0.0
         logger.info(
-            f'Model ready (cond_x1={bool(i2sb_cfg["cond_x1"])}, lora={lora_cfg is not None}): '
+            f'Model ready (cond_x1={bool(i2sb_cfg["cond_x1"])}, ot_ode={bridge.ot_ode}, '
+            f'lora={lora_cfg is not None}): '
             f'{_format_number(trainable)} / {_format_number(total)} trainable params ({pct:.2f}%)'
         )
 

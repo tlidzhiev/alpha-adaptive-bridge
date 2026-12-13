@@ -13,7 +13,7 @@ from accelerate import Accelerator
 from diffusers.models.unets.unet_2d import UNet2DModel
 from diffusers.training_utils import EMAModel
 from omegaconf import DictConfig
-from peft import PeftModel
+from peft import PeftModel, get_peft_model
 from torch import nn
 from torch.optim import Optimizer
 from torch.optim.lr_scheduler import LRScheduler
@@ -41,6 +41,26 @@ def _normalize_peft_paths(model: PeftModel) -> None:
     base_cfg = getattr(model.get_base_model(), 'config', None)
     if isinstance(base_cfg, dict) and '_name_or_path' in base_cfg:
         base_cfg['_name_or_path'] = str(base_cfg['_name_or_path'])
+
+
+def _merge_lora_on_cpu(model: PeftModel) -> UNet2DModel:
+    """Merge LoRA weights into a fresh CPU UNet2DModel without duplicating weights on GPU."""
+    base_unet = model.get_base_model()
+    assert isinstance(base_unet, UNet2DModel)
+    cpu_base = UNet2DModel.from_config(base_unet.config)
+    assert isinstance(cpu_base, UNet2DModel)
+    adapter_name = (
+        model.active_adapter
+        if isinstance(model.active_adapter, str)
+        else next(iter(model.peft_config))
+    )
+    peft_cfg = copy.deepcopy(model.peft_config[adapter_name])
+    cpu_peft = get_peft_model(cpu_base, peft_cfg)
+    cpu_sd = {k: v.detach().to('cpu') for k, v in model.state_dict().items()}
+    cpu_peft.load_state_dict(cpu_sd, strict=True)
+    merged = cpu_peft.merge_and_unload()
+    assert isinstance(merged, UNet2DModel)
+    return merged
 
 
 class BaseTrainer(BaseRunner):
@@ -462,35 +482,34 @@ class BaseTrainer(BaseRunner):
         save_dir = self.checkpoint_dir / name
         self.accelerator.wait_for_everyone()
         self.accelerator.save_state(str(save_dir / 'state'))
-        if not self.accelerator.is_main_process:
-            return
+        if self.accelerator.is_main_process:
+            if self.ema is not None:
+                torch.save(self.ema.state_dict(), save_dir / 'ema.pth')
+            write_json(
+                {
+                    'global_step': self.global_step,
+                    'batches_seen': self._batches_seen,
+                    'early_stopping': self.early_stopping.state_dict(),
+                },
+                save_dir / 'trainer_state.json',
+            )
+            self._save_extra_checkpoint_files(save_dir)
 
-        if self.ema is not None:
-            torch.save(self.ema.state_dict(), save_dir / 'ema.pth')
-        write_json(
-            {
-                'global_step': self.global_step,
-                'batches_seen': self._batches_seen,
-                'early_stopping': self.early_stopping.state_dict(),
-            },
-            save_dir / 'trainer_state.json',
-        )
-        self._save_extra_checkpoint_files(save_dir)
-
-        unwrapped = self.unwrap_model()
-        with self._ema_scope():
-            if self.is_lora:
-                assert isinstance(unwrapped, PeftModel)
-                _normalize_peft_paths(unwrapped)
-                unwrapped.save_pretrained(str(save_dir / 'lora'))
-                merged = copy.deepcopy(unwrapped).cpu().merge_and_unload()
-                merged.save_pretrained(save_dir / 'unet', safe_serialization=True)
-            else:
-                assert isinstance(unwrapped, UNet2DModel)
-                unwrapped.save_pretrained(save_dir / 'unet', safe_serialization=True)
-        if self.writer is not None:
-            self.writer.add_checkpoint(str(save_dir), str(self.checkpoint_dir))
-        logger.info(f'Saved checkpoint at step {self.global_step}: {save_dir}')
+            unwrapped = self.unwrap_model()
+            with self._ema_scope():
+                if self.is_lora:
+                    assert isinstance(unwrapped, PeftModel)
+                    _normalize_peft_paths(unwrapped)
+                    unwrapped.save_pretrained(str(save_dir / 'lora'))
+                    merged = _merge_lora_on_cpu(unwrapped)
+                    merged.save_pretrained(save_dir / 'unet', safe_serialization=True)
+                else:
+                    assert isinstance(unwrapped, UNet2DModel)
+                    unwrapped.save_pretrained(save_dir / 'unet', safe_serialization=True)
+            if self.writer is not None:
+                self.writer.add_checkpoint(str(save_dir), str(self.checkpoint_dir))
+            logger.info(f'Saved checkpoint at step {self.global_step}: {save_dir}')
+        self.accelerator.wait_for_everyone()
 
     def _resume_from(self, path: Path) -> None:
         self.accelerator.load_state(str(path / 'state'))

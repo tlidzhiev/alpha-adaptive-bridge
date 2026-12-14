@@ -38,5 +38,5 @@ inference:
   - _target_: lab.metrics.quality.ImageLPIPS
     name: lpips
     net_type: alex
-    device: ${..device}
+    device: ${...device}
     value_range: [-1.0, 1.0]

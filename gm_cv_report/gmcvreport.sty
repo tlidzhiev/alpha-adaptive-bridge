@@ -1,0 +1,265 @@
+% ---------------------------------------------------------------
+% gmcvreport.sty -- стиль отчёта по проектной работе курса
+% «Генеративные модели компьютерного зрения».
+%
+% Основан на официальном шаблоне CVPR 2027
+% (https://github.com/cvpr-org/author-kit, cvpr.sty), изменения:
+%   * убраны режимы review/rebuttal (нумерация строк, «CONFIDENTIAL
+%     REVIEW COPY», анонимизация авторов) -- всегда финальная версия;
+%   * поддержка русского и английского языков (опции russian/english);
+%   * шрифты с кириллицей: Tempora (аналог Times) для текста,
+%     newtxmath (pdfLaTeX) или TeX Gyre Termes Math (XeLaTeX/LuaLaTeX)
+%     для формул, PT Sans / PT Mono для рубленого и
+%     моноширинного; заголовки разделов больше не используют
+%     захардкоженный Times без кириллицы;
+%   * работает в pdfLaTeX, XeLaTeX и LuaLaTeX;
+%   * поля задаются через geometry: подходят и A4, и letter;
+%   * номера страниц включены по умолчанию.
+%
+% Использование:
+%   \documentclass[10pt,twocolumn,a4paper]{article}
+%   \usepackage[russian]{gmcvreport}   % или [english]
+% ---------------------------------------------------------------
+
+\NeedsTeXFormat{LaTeX2e}[2020/10/01]
+\ProvidesPackage{gmcvreport}[2026/11/11 GM CV course report style (based on CVPR 2027)]
+
+\RequirePackage{etoolbox}
+\RequirePackage{iftex}
+
+% ----- Опции -------------------------------------------------------
+\newtoggle{gmcv@russian}
+\toggletrue{gmcv@russian}
+\newtoggle{gmcv@pagenumbers}
+\toggletrue{gmcv@pagenumbers}
+\DeclareOption{russian}{\toggletrue{gmcv@russian}}
+\DeclareOption{english}{\togglefalse{gmcv@russian}}
+\DeclareOption{nopagenumbers}{\togglefalse{gmcv@pagenumbers}}
+\DeclareOption*{\PackageWarning{gmcvreport}{Unknown option `\CurrentOption'}}
+\ProcessOptions\relax
+
+% ----- Шрифты и язык -----------------------------------------------
+\RequirePackage{amsmath}   % до newtxmath; amssymb не нужен, символы даёт newtxmath
+\ifPDFTeX
+  \RequirePackage[T2A,T1]{fontenc}
+  \RequirePackage[utf8]{inputenc}
+  \RequirePackage{tempora}                  % Times-подобный, с кириллицей
+  \RequirePackage[scaled=.92]{PTSans}       % \sffamily
+  \RequirePackage[scaled=.92]{PTMono}       % \ttfamily
+  \RequirePackage{newtxmath}                % формулы в стиле Times
+\else
+  \RequirePackage{fontspec}
+  \setmainfont{Tempora}[
+    Extension      = .otf,
+    UprightFont    = *-Regular,
+    BoldFont       = *-Bold,
+    ItalicFont     = *-Italic,
+    BoldItalicFont = *-BoldItalic]
+  % Файлы PT Sans / PT Mono из пакета paratype (TeX Live).
+  \setsansfont{PTS55F.ttf}[
+    Scale          = 0.92,
+    BoldFont       = PTS75F.ttf,
+    ItalicFont     = PTS56F.ttf,
+    BoldItalicFont = PTS76F.ttf]
+  \setmonofont{PTM55F.ttf}[
+    Scale          = 0.92,
+    BoldFont       = PTM75F.ttf]
+  % Формулы: Times-подобный OpenType-шрифт (newtxmath с fontspec
+  % работает плохо -- цифры в формулах уходят в Latin Modern).
+  \RequirePackage{unicode-math}
+  \setmathfont{texgyretermes-math.otf}
+\fi
+
+% Основной язык документа -- последний в списке babel.
+\iftoggle{gmcv@russian}{%
+  \RequirePackage[english,russian]{babel}%
+}{%
+  \RequirePackage[russian,english]{babel}%
+}
+
+\RequirePackage{xspace}
+\RequirePackage[dvipsnames]{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{booktabs}
+\RequirePackage[numbers,sort&compress]{natbib}
+\setlength{\bibsep}{1pt plus 1pt minus 1pt}
+
+\RequirePackage{silence}  % Suppress unwanted warnings
+\hbadness=10000 \vbadness=10000 \vfuzz=30pt \hfuzz=30pt
+\WarningFilter{latexfont}{Font shape declaration}
+\WarningFilter{latex}{Font shape}
+
+% Use modern caption package to allow for sub-figures etc.
+% Reproduces the original CVPR/ICCV style as closely as possible.
+\RequirePackage[format=plain,labelformat=simple,labelsep=period,font=small,compatibility=false]{caption}
+\RequirePackage[font=footnotesize,skip=3pt,subrefformat=parens]{subcaption}
+
+% Breaking lines for URLs in the bib
+\RequirePackage[hyphens]{url}
+\Urlmuskip=0mu plus 1mu\relax
+
+% ----- Поля ----------------------------------------------------------
+% Размеры текстового блока как в CVPR; блок центрируется на листе,
+% поэтому одинаково выглядит на A4 и letter.
+\RequirePackage[
+  textwidth=6.875in,
+  textheight=8.875in,
+  columnsep=0.3125in,
+  headheight=0pt,
+  headsep=0pt,
+  footskip=0.35in,
+  centering]{geometry}
+\setlength{\parindent}{1pc}
+
+\iftoggle{gmcv@pagenumbers}{\pagestyle{plain}}{\pagestyle{empty}}
+
+\AtBeginDocument{%
+  \@ifclassloaded{article}{}{%
+    \PackageError{gmcvreport}{Package only meant to be used with document class `article'}{Change document class to `article'.}%
+  }%
+  \@ifclasswith{article}{twocolumn}{}{%
+    \PackageWarningNoLine{gmcvreport}{Single column document - the report template expects the `twocolumn' option}%
+  }%
+}
+
+% ----- Титул -----------------------------------------------------------
+% \subtitle{...} -- строка под заголовком (курс, семестр и т.п.)
+\def\subtitle#1{\gdef\@subtitle{#1}} \gdef\@subtitle{}
+
+\def\@maketitle{
+   \newpage
+   \null
+   \vskip .375in
+   \begin{center}
+      {\Large \bf \@title \par}
+      \ifx\@subtitle\@empty\else
+        \vskip .5em
+        {\normalsize \@subtitle \par}
+      \fi
+      % additional two empty lines at the end of the title
+      \vspace*{24pt}{
+        \large
+        \lineskip .5em
+        \begin{tabular}[t]{c}
+          \@author
+        \end{tabular}
+        \par
+      }
+      % additional small space at the end of the author name
+      \vskip .5em
+      % additional empty line at the end of the title block
+      \vspace*{12pt}
+   \end{center}
+}
+
+\def\abstract{%
+   \iftoggle{gmcv@pagenumbers}{}{\thispagestyle{empty}}%
+   \centerline{\large\bf \abstractname}%
+   \vspace*{12pt}\noindent%
+   \it\ignorespaces%
+}
+
+\def\endabstract{%
+   % additional empty line at the end of the abstract
+   \vspace*{12pt}
+   }
+
+% ----- Заголовки разделов ----------------------------------------------
+% В оригинале подразделы набирались шрифтом ptmb без кириллицы;
+% здесь используются обычные \bfseries текущего шрифта.
+\def\cvprsection{\@startsection {section}{1}{\z@}
+   {-10pt plus -2pt minus -2pt}{7pt} {\large\bfseries}}
+\def\cvprssect#1{\cvprsection*{#1}}
+\def\cvprsect#1{\cvprsection{\texorpdfstring{\hskip -1em.~}{}#1}}
+\def\section{\@ifstar\cvprssect\cvprsect}
+
+\def\cvprsubsection{\@startsection {subsection}{2}{\z@}
+   {-8pt plus -2pt minus -2pt}{5pt} {\fontsize{11}{13}\selectfont\bfseries}}
+\def\cvprssubsect#1{\cvprsubsection*{#1}}
+\def\cvprsubsect#1{\cvprsubsection{\texorpdfstring{\hskip -1em.~}{}#1}}
+\def\subsection{\@ifstar\cvprssubsect\cvprsubsect}
+
+\def\cvprsubsubsection{\@startsection {subsubsection}{3}{\z@}
+   {-6pt plus -2pt minus -2pt}{3pt} {\normalsize\bfseries}}
+\def\cvprssubsubsect#1{\cvprsubsubsection*{#1}}
+\def\cvprsubsubsect#1{\cvprsubsubsection{\texorpdfstring{\hskip -1em.~}{}#1}}
+\def\subsubsection{\@ifstar\cvprssubsubsect\cvprsubsubsect}
+
+%%% Make figure placement a little more predictable.
+% We trust the user to move figures if this results
+% in ugliness.
+% Minimize bad page breaks at figures
+\renewcommand{\textfraction}{0.01}
+\renewcommand{\floatpagefraction}{0.99}
+\renewcommand{\topfraction}{0.99}
+\renewcommand{\bottomfraction}{0.99}
+\renewcommand{\dblfloatpagefraction}{0.99}
+\renewcommand{\dbltopfraction}{0.99}
+\setcounter{totalnumber}{99}
+\setcounter{topnumber}{99}
+\setcounter{bottomnumber}{99}
+
+% Add a period to the end of an abbreviation unless there's one
+% already, then \xspace.
+\DeclareRobustCommand\onedot{\futurelet\@let@token\@onedot}
+\def\@onedot{\ifx\@let@token.\else.\null\fi\xspace}
+
+\def\eg{\emph{e.g}\onedot} \def\Eg{\emph{E.g}\onedot}
+\def\ie{\emph{i.e}\onedot} \def\Ie{\emph{I.e}\onedot}
+\def\cf{\emph{cf}\onedot} \def\Cf{\emph{Cf}\onedot}
+\def\etc{\emph{etc}\onedot} \def\vs{\emph{vs}\onedot}
+\def\wrt{w.r.t\onedot} \def\dof{d.o.f\onedot}
+\def\iid{i.i.d\onedot} \def\wolog{w.l.o.g\onedot}
+\def\etal{\emph{et al}\onedot}
+
+% ---------------------------------------------------------------
+
+%% redefine the \title command so that a variable name is saved in \thetitle, and provides the \maketitlesupplementary command
+\let\titleold\title
+\renewcommand{\title}[1]{\titleold{#1}\newcommand{\thetitle}{#1}}
+\def\maketitlesupplementary
+   {
+   \newpage
+       \twocolumn[
+        \centering
+        \Large
+        \textbf{\thetitle}\\
+        \vspace{0.5em}\iftoggle{gmcv@russian}{Приложение}{Supplementary Material} \\
+        \vspace{1.0em}
+       ] %< twocolumn
+   }
+
+% ---------------------------------------------------------------
+
+%% Support for easy cross-referencing (e.g. \cref{sec:intro}
+% configured with \AtEndPreamble as it needs to be called after hyperref
+\AtEndPreamble{
+  \iftoggle{gmcv@russian}{%
+    \usepackage[russian,capitalize]{cleveref}
+    \crefname{section}{разд.}{разд.}
+    \Crefname{section}{Раздел}{Разделы}
+    \crefname{figure}{рис.}{рис.}
+    \Crefname{figure}{Рисунок}{Рисунки}
+    \crefname{table}{табл.}{табл.}
+    \Crefname{table}{Таблица}{Таблицы}
+    \crefname{equation}{формула}{формулы}
+    \Crefname{equation}{Формула}{Формулы}
+    \crefname{algorithm}{алг.}{алг.}
+    \Crefname{algorithm}{Алгоритм}{Алгоритмы}
+    \crefname{appendix}{прил.}{прил.}
+    \Crefname{appendix}{Приложение}{Приложения}
+  }{%
+    \usepackage[capitalize]{cleveref}
+    \crefname{section}{Sec.}{Secs.}
+    \Crefname{section}{Section}{Sections}
+    \Crefname{table}{Table}{Tables}
+    \crefname{table}{Tab.}{Tabs.}
+  }
+}
+
+% ---------------------------------------------------------------
+
+%% More compact compact itemize/enumeration (e.g. list contributions)
+\RequirePackage[shortlabels,inline]{enumitem}
+\setlist[itemize]{noitemsep,leftmargin=*,topsep=0em}
+\setlist[enumerate]{noitemsep,leftmargin=*,topsep=0em}

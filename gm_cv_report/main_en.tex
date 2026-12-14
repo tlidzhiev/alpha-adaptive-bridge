@@ -1,0 +1,51 @@
+% Course project report, "Generative Models in Computer Vision".
+% English version. Compiles with pdfLaTeX, XeLaTeX or LuaLaTeX + BibTeX.
+% Based on the CVPR 2027 author kit (https://github.com/cvpr-org/author-kit).
+
+\documentclass[10pt,twocolumn,a4paper]{article}
+
+\usepackage[english]{gmcvreport}
+% \usepackage[english,nopagenumbers]{gmcvreport} % no page numbers
+
+\input{preamble}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+%%%%%%%%% TITLE
+\title{Project Title}
+\subtitle{Course project, “Generative Models in Computer Vision”, 2026/27}
+
+%%%%%%%%% AUTHORS
+% For a team, separate authors with \and.
+\author{First Last\\
+Group / program\\
+{\tt\small email@example.com}
+\and
+First Last\\
+Group / program\\
+{\tt\small email@example.com}
+}
+
+\begin{document}
+\maketitle
+\input{sec_en/0_abstract}
+\input{sec_en/1_intro}
+\input{sec_en/2_related}
+\input{sec_en/3_data}
+\input{sec_en/4_method}
+\input{sec_en/5_experiments}
+\input{sec_en/6_conclusion}
+\input{sec_en/7_contributions}
+
+{
+    \small
+    \bibliographystyle{gmcv_ieeenat}
+    \bibliography{main}
+}
+
+% Appendix (optional): extra tables, generated samples.
+% \appendix
+% \input{sec_en/X_appendix}
+
+\end{document}

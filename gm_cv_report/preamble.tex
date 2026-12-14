@@ -1,0 +1,25 @@
+%% Дополнительные пакеты, общие для русской и английской версий.
+%% Подключайте свои пакеты здесь, до hyperref.
+
+\usepackage{cuted}      % окружение strip для рисунка на две колонки
+\usepackage{multirow}   % объединённые ячейки в таблицах
+\usepackage{algorithm}  % плавающее окружение для псевдокода
+\usepackage[noend]{algpseudocode}
+
+%% Пометки для черновика. Перед сдачей можно отключить,
+%% раскомментировав две строки ниже.
+\newcommand{\todo}[1]{{\color{red}#1}}
+\newcommand{\TODO}[1]{\textbf{\color{red}[TODO: #1]}}
+% \renewcommand{\TODO}[1]{}
+% \renewcommand{\todo}[1]{#1}
+
+%% Подсказки шаблона (серый текст). Удалите их вместе с командой \hint{...}
+%% в разделах или отключите целиком, раскомментировав строку ниже.
+\newcommand{\hint}[1]{{\color{gray}\small #1}}
+% \renewcommand{\hint}[1]{}
+
+%% Перед финальной сдачей можно включить microtype: текст станет плотнее.
+% \usepackage{microtype}
+
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}

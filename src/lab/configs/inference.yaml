@@ -8,10 +8,40 @@ defaults:
   - dataloader: default
   - model: i2sb
   - transforms: ${model}
+  - metrics: eval
 
 run_name: i2sb
 output_dir: outputs/${run_name}
 partitions: null # Optional list of dataset partitions to run, e.g. [test]
 seed: 42
+device: auto # "auto" | "cpu"
 precision: bf16 # "fp32" | "bf16" | "fp16"
-save_grid: false # Also save side-by-side comparison grids (corrupted | preds | clean)
+use_tf32: true
+compile: null # Optional torch.compile kwargs
+
+save_images: false # Save restored PNGs under <output_dir>/<partition>/nfe_<nfe>/images/
+save_grid: false # Save side-by-side grids (corrupted | restored | clean) under .../grids/
+max_save_images: null # Optional cap on saved images/grids per (partition, nfe)
+save_per_image_csv: true # Save per-image metric breakdown CSV per (partition, nfe)
+
+# Optional inference-time overrides over checkpoint's i2sb_config.json (null = use checkpoint value)
+override:
+  ot_ode: null
+  sample_ot_ode: null
+  use_mask: null
+  mask_eps: null
+  mask_dilate: null
+  clip_denoised: null
+  bg_gate: null
+  gate_eps: null
+  gate_dilate: null
+  opaque_dilate: null
+  opaque_dilate_tau: null
+  gate_min: null
+  adaptive_variance: null
+  variance_gamma: null
+  c_min: null
+  adaptive_endpoint: null
+  endpoint_tau: null
+  endpoint_power: null
+  mask_cond_x1: null

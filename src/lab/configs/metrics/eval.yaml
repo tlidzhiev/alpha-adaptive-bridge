@@ -1,0 +1,42 @@
+device: "auto"
+train: []
+inference:
+  - _target_: lab.metrics.quality.ImagePSNR
+    name: psnr
+    region: all
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImageMAE
+    name: mae
+    region: all
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImageSSIM
+    name: ssim
+    region: all
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImagePSNR
+    name: psnr_wm
+    region: watermark
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImageMAE
+    name: mae_wm
+    region: watermark
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImageSSIM
+    name: ssim_wm
+    region: watermark
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImagePSNR
+    name: psnr_bg
+    region: background
+    band: 2
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImageMAE
+    name: mae_bg
+    region: background
+    band: 2
+    value_range: [-1.0, 1.0]
+  - _target_: lab.metrics.quality.ImageLPIPS
+    name: lpips
+    net_type: alex
+    device: ${..device}
+    value_range: [-1.0, 1.0]

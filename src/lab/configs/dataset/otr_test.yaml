@@ -2,19 +2,19 @@ test:
   _target_: lab.dataset.watermark.WatermarkDataset
   split: test
   repo_id: tlidzhiev/otr-watermarks
-  columns: [name, clean, corrupted, alpha]
+  columns: [name, clean, corrupted, alpha, scenario]
   limit: null
 
 test_easy:
   _target_: lab.dataset.watermark.WatermarkDataset
   split: test_easy
   repo_id: tlidzhiev/otr-watermarks
-  columns: [name, clean, corrupted, alpha]
+  columns: [name, clean, corrupted, alpha, scenario]
   limit: null
 
 test_hard:
   _target_: lab.dataset.watermark.WatermarkDataset
   split: test_hard
   repo_id: tlidzhiev/otr-watermarks
-  columns: [name, clean, corrupted, alpha]
+  columns: [name, clean, corrupted, alpha, scenario]
   limit: null

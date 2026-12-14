@@ -373,6 +373,51 @@ class AlphaAdaptiveBridge(I2SBBridge):
         return xt.clamp(-1.0, 1.0)
 
 
+def build_alpha_adaptive_model(
+    checkpoint_path: str | Path,
+    device: torch.device,
+    dtype: torch.dtype = torch.float32,
+    *,
+    adaptive_variance: bool | None = None,
+    variance_gamma: float | None = None,
+    c_min: float | None = None,
+    adaptive_endpoint: bool | None = None,
+    endpoint_tau: float | None = None,
+    endpoint_power: float | None = None,
+    mask_cond_x1: bool | None = None,
+    bg_gate: BgGateMode | None = None,
+    gate_eps: float | None = None,
+    gate_dilate: int | None = None,
+    opaque_dilate: int | None = None,
+    opaque_dilate_tau: float | None = None,
+    gate_min: float | None = None,
+    sample_ot_ode: bool | None = None,
+    ot_ode: bool | None = None,
+) -> tuple[UNet2DModel, AlphaAdaptiveBridge, dict[str, Any]]:
+    """Load converted diffusers `UNet2DModel`, `AlphaAdaptiveBridge`, and config from `checkpoint_path`."""
+    unet, _base_bridge, i2sb_cfg = build_i2sb_model(checkpoint_path, device=device, dtype=dtype)
+    bridge = AlphaAdaptiveBridge.from_config(
+        i2sb_cfg,
+        device=device,
+        adaptive_variance=adaptive_variance,
+        variance_gamma=variance_gamma,
+        c_min=c_min,
+        adaptive_endpoint=adaptive_endpoint,
+        endpoint_tau=endpoint_tau,
+        endpoint_power=endpoint_power,
+        mask_cond_x1=mask_cond_x1,
+        bg_gate=bg_gate,
+        gate_eps=gate_eps,
+        gate_dilate=gate_dilate,
+        opaque_dilate=opaque_dilate,
+        opaque_dilate_tau=opaque_dilate_tau,
+        gate_min=gate_min,
+        sample_ot_ode=sample_ot_ode,
+        ot_ode=ot_ode,
+    )
+    return unet, bridge, i2sb_cfg
+
+
 def build_alpha_adaptive_for_training(
     checkpoint_path: str | Path,
     device: torch.device,

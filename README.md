@@ -72,32 +72,40 @@ hf download tlidzhiev/alpha-adaptive-bridge \
 ### Single-GPU training
 
 ```bash
-uv run train -cn=CONFIG_NAME HYDRA_CONFIG_ARGUMENTS
+# Alpha-Adaptive Bridge (default config: train_alpha_bridge)
+uv run train-alpha-bridge HYDRA_CONFIG_ARGUMENTS
+
+# I2SB / I2SB-inpaint baseline (default config: train_i2sb)
+uv run train-i2sb HYDRA_CONFIG_ARGUMENTS
 ```
 
 ### Multi-GPU training (DDP via `accelerate`)
 
 ```bash
-uv run accelerate launch --num_processes=2 --mixed_precision=bf16 -m lab.train -cn=CONFIG_NAME HYDRA_CONFIG_ARGUMENTS
+# Alpha-Adaptive Bridge
+uv run accelerate launch --num_processes=2 --mixed_precision=bf16 -m lab.train_alpha_bridge HYDRA_CONFIG_ARGUMENTS
+
+# I2SB / I2SB-inpaint baseline
+uv run accelerate launch --num_processes=2 --mixed_precision=bf16 -m lab.train_i2sb HYDRA_CONFIG_ARGUMENTS
 ```
 
-- `CONFIG_NAME`: A config file from `src/lab/configs` (`train_i2sb` or `train_alpha_bridge`)
-- `HYDRA_CONFIG_ARGUMENTS`: Optional Hydra overrides
+- Default configs live in `src/lab/configs` (`train_alpha_bridge.yaml` and `train_i2sb.yaml`)
+- `HYDRA_CONFIG_ARGUMENTS`: Optional Hydra overrides (e.g. `model.loss_x0_l1_weight=0.2 writer.mode=online`)
 
 ### Inference & 512 px Cross-Dataset Benchmark
 
 ```bash
-# OTR-alpha evaluation (multi-GPU)
+# OTR-alpha evaluation (multi-GPU; use model=alpha_bridge for Alpha-Adaptive Bridge checkpoints)
 uv run accelerate launch --num_processes=2 --mixed_precision=bf16 -m lab.inference \
+  model=alpha_bridge \
   model.checkpoint_path=./hf_checkpoints/exp12_alpha_bridge_v2_full_convlora_l1
 
 # 512 px cross-dataset benchmark
 uv run python -m lab.eval_benchmark \
-  --checkpoint-path ./hf_checkpoints/exp12_alpha_bridge_v2_full_convlora_l1 \
-  --bridge-type alpha_adaptive \
   --manifest data/pilot-restored/manifests/bench.jsonl \
-  --data-root data/pilot-restored \
-  --nfe 1 2 4
+  --checkpoint ./hf_checkpoints/exp12_alpha_bridge_v2_full_convlora_l1 \
+  --output outputs/benchmark_512/exp12 \
+  --steps 1 2 4
 ```
 
 ## Credits

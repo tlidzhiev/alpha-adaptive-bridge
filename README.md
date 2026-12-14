@@ -1,11 +1,19 @@
 # Alpha-Adaptive-Bridge: Alpha-Adaptive Pixel Bridge for Overlay and Watermark Removal
 
 <p align="center">
+  <a href="#resources">Resources</a> •
   <a href="#installation">Installation</a> •
   <a href="#preparation">Preparation</a> •
   <a href="#how-to-use">How To Use</a> •
   <a href="#credits">Credits</a>
 </p>
+
+## Resources
+
+- **Final Report (RU):** [report/report.pdf](report/report.pdf)
+- **Model Checkpoints:** [huggingface.co/tlidzhiev/alpha-adaptive-bridge](https://huggingface.co/tlidzhiev/alpha-adaptive-bridge)
+- **Dataset (`OTR-alpha`):** [huggingface.co/datasets/tlidzhiev/otr-watermarks](https://huggingface.co/datasets/tlidzhiev/otr-watermarks)
+- **Experiment Artifacts:** [Google Drive Folder](https://drive.google.com/drive/folders/1UMCDpmV12ZrsoiObYZL-2YD_qN1XTHas?usp=share_link)
 
 ## Installation
 
@@ -45,10 +53,18 @@ The API key is only needed for online logging: `writer.mode` is `offline` by def
 
 ## Preparation
 
-Download and convert the pretrained I2SB checkpoint before training:
+Download and convert the pretrained I2SB checkpoint before training from scratch:
 
 ```bash
 uv run scripts/convert_i2sb.py inpaint-freeform2030
+```
+
+Or download any trained checkpoint (for example, the flagship `exp12_alpha_bridge_v2_full_convlora_l1`) directly from Hugging Face:
+
+```bash
+hf download tlidzhiev/alpha-adaptive-bridge \
+  --include "exp12_alpha_bridge_v2_full_convlora_l1/*" \
+  --local-dir ./hf_checkpoints
 ```
 
 ## How To Use
@@ -65,8 +81,24 @@ uv run train -cn=CONFIG_NAME HYDRA_CONFIG_ARGUMENTS
 uv run accelerate launch --num_processes=2 --mixed_precision=bf16 -m lab.train -cn=CONFIG_NAME HYDRA_CONFIG_ARGUMENTS
 ```
 
-- `CONFIG_NAME`: A config file from `src/lab/configs` (`train` and `inference` by default)
+- `CONFIG_NAME`: A config file from `src/lab/configs` (`train_i2sb` or `train_alpha_bridge`)
 - `HYDRA_CONFIG_ARGUMENTS`: Optional Hydra overrides
+
+### Inference & 512 px Cross-Dataset Benchmark
+
+```bash
+# OTR-alpha evaluation (multi-GPU)
+uv run accelerate launch --num_processes=2 --mixed_precision=bf16 -m lab.inference \
+  model.checkpoint_path=./hf_checkpoints/exp12_alpha_bridge_v2_full_convlora_l1
+
+# 512 px cross-dataset benchmark
+uv run python -m lab.eval_benchmark \
+  --checkpoint-path ./hf_checkpoints/exp12_alpha_bridge_v2_full_convlora_l1 \
+  --bridge-type alpha_adaptive \
+  --manifest data/pilot-restored/manifests/bench.jsonl \
+  --data-root data/pilot-restored \
+  --nfe 1 2 4
+```
 
 ## Credits
 

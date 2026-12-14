@@ -171,17 +171,16 @@ class ImageLPIPS(PerImageMetric):
         self.value_range = (float(value_range[0]), float(value_range[1]))
         self._lpips = (
             LearnedPerceptualImagePatchSimilarity(
-                net_type=net_type, reduction='none', normalize=True
+                net_type=net_type, reduction='none', normalize=True, sync_on_compute=False
             )
             .to(self.device)
             .eval()
         )
         super().__init__(name=name)
 
+    @torch.no_grad()
     def per_image(self, restored: torch.Tensor, clean: torch.Tensor, **kwargs) -> torch.Tensor:
         pred, target = _clamp_pair(
             restored.to(self.device), clean.to(self.device), self.value_range
         )
-        self._lpips.reset()
-        self._lpips.update(pred, target)
-        return self._lpips.compute().reshape(-1)
+        return self._lpips.net(pred, target, normalize=True).reshape(-1)

@@ -1,37 +1,249 @@
 \section{Методы}
 \label{sec:method}
 
-\hint{Опишите базовый метод настолько подробно, чтобы читатель понял
-предложенные изменения: архитектура, функция потерь, процедура обучения и
-сэмплирования. Затем~--- ваши модификации и их мотивация. Формулы нумеруйте и
-объясняйте все обозначения. Схема архитектуры обычно помогает больше текста.}
+\subsection{Базовый метод: мост Шрёдингера I2SB}
+\label{sec:method_base}
 
-\subsection{Базовый метод}
-Модель обучается предсказывать шум, добавленный к изображению~\cite{ho2020ddpm}:
+В качестве основы мы используем Image-to-Image Schr\"odinger Bridge
+(I2SB)~\cite{liu2023i2sb}~--- диффузионный мост, который напрямую соединяет
+распределение повреждённых изображений $x_1$ с распределением чистых
+изображений $x_0$. Пусть на дискретной сетке из $N = 1000$ шагов задано
+симметричное квадратичное расписание дисперсий $\beta_t$
+($\beta_{\max} = 0{,}3$) и накопленные стандартные отклонения:
 \begin{equation}
-  \mathcal{L}(\theta) = \mathbb{E}_{x_0, \epsilon, t}
-  \left\| \epsilon - \epsilon_\theta\!\left(\sqrt{\bar\alpha_t}\,x_0
-  + \sqrt{1-\bar\alpha_t}\,\epsilon,\; t\right) \right\|_2^2 ,
-  \label{eq:loss}
+  \sigma_t^2 = \sum_{s \le t} \beta_s, \qquad
+  \bar\sigma_t^2 = \sum_{s \ge t} \beta_s .
+  \label{eq:i2sb_std}
 \end{equation}
-где $\epsilon \sim \mathcal{N}(0, I)$, $t$~--- шаг диффузии,
-$\bar\alpha_t$~--- \dots
+При наличии парных данных $(x_0, x_1)$ маргинальное распределение
+промежуточного состояния $q(x_t \mid x_0, x_1)$ является гауссовским и
+вычисляется аналитически:
+\begin{equation}
+  x_t = \mu_{x_0}(t)\,x_0 + \mu_{x_1}(t)\,x_1 + \sqrt{v_t}\,\epsilon,
+  \qquad \epsilon \sim \mathcal{N}(0, I),
+  \label{eq:i2sb_forward}
+\end{equation}
+где коэффициенты определяются произведением двух гауссиан:
+\begin{equation}
+  \mu_{x_0}(t) = \frac{\bar\sigma_t^2}{\sigma_t^2 + \bar\sigma_t^2},\;
+  \mu_{x_1}(t) = \frac{\sigma_t^2}{\sigma_t^2 + \bar\sigma_t^2},\;
+  v_t = \frac{\sigma_t^2 \bar\sigma_t^2}{\sigma_t^2 + \bar\sigma_t^2}.
+  \label{eq:i2sb_coef}
+\end{equation}
+В детерминированном пределе оптимального переноса (\texttt{ot\_ode})
+стохастическое слагаемое $\sqrt{v_t}\,\epsilon$ обнуляется, и траектория
+вырождается в линейную интерполяцию между $x_0$ и $x_1$.
 
-\subsection{Предлагаемая модификация}
-\hint{Что меняете и почему это должно помочь. Если алгоритм нетривиален,
-приведите псевдокод (\cref{alg:sampling}).}
+Нейронная сеть $\epsilon_\theta$ обучается предсказывать нормированное
+отклонение от чистого изображения:
+\begin{equation}
+  y_t = \frac{x_t - x_0}{\sigma_t}, \qquad
+  \hat x_0(x_t, t) = \operatorname{clip}\!\bigl(x_t - \sigma_t\,\hat y_\theta,\; -1, 1\bigr).
+  \label{eq:i2sb_target}
+\end{equation}
+На обратном проходе переход с шага $t$ на шаг $s < t$ задаётся апостериорным
+распределением $p(x_s \mid x_t, \hat x_0)$ с
+$\sigma_\Delta^2 = \sigma_t^2 - \sigma_s^2$:
+\begin{equation}
+  x_s = \frac{\sigma_\Delta^2}{\sigma_t^2}\,\hat x_0
+      + \frac{\sigma_s^2}{\sigma_t^2}\,x_t
+      + \sqrt{\frac{\sigma_s^2 \sigma_\Delta^2}{\sigma_t^2}}\,z,
+  \quad z \sim \mathcal{N}(0, I)
+  \label{eq:i2sb_posterior}
+\end{equation}
+(при $s = 0$ или в режиме OT-ODE шум $z$ не добавляется). На практике
+обратный проход выполняется за малое число вызовов сети
+($\text{NFE} = 4$ на валидации).
+
+На основе I2SB мы рассматриваем два бейзлайна:
+\begin{enumerate}
+  \item \textbf{I2SB} (прямой мост): $x_1 = J$, на вход сети подаются 6
+    каналов $[x_t, J]$, функция потерь~--- MSE по всем пикселям.
+  \item \textbf{I2SB-inpaint} (инпейнтинг по бинарной маске, как в оригинальном
+    NVlabs/I2SB): по карте $\alpha$ строится бинарная маска
+    $m = \mathbb{1}[\alpha > 0{,}02]$, конечная точка задаётся как
+    $x_1 = (1-m)\odot J + m\odot\epsilon$, на вход подаются 3 канала $x_t$,
+    на каждом шаге известные пиксели фиксируются
+    $x_t \leftarrow (1-m)\odot J + m\odot x_t$, а MSE считается только внутри $m$.
+\end{enumerate}
+
+\subsection{Сравниваемые бейзлайны и глобальные мосты}
+\label{sec:method_baselines}
+
+В кросс-датасетном бенчмарке (512~px) сравниваются четыре готовых метода
+инпейнтинга и две архитектуры глобальных мостов до и после короткой адаптации
+на парных водяных знаках:
+\begin{itemize}
+  \item \textbf{LaMa}~\cite{suvorov2022lama} (\texttt{big-lama.pt}): один
+    прямой проход свёрточной сети с быстрыми преобразованиями Фурье в FP32.
+  \item \textbf{SDXL-Inpainting}~\cite{podell2024sdxl} (20 шагов,
+    \texttt{strength=0.99}, guidance $8{,}0$, FP16), \textbf{SDXL-Turbo}~\cite{sauer2024add}
+    (4 шага, \texttt{strength=1.0}, guidance $0{,}0$, FP16) и
+    \textbf{BrushNet}~\cite{ju2024brushnet} (на базе SD~1.5, 50 шагов UniPC,
+    guidance $7{,}5$, FP16). Все три модели работают с нейтральным текстовым
+    описанием \emph{«natural photo, clean background»}.
+  \item \textbf{LBM}~\cite{chadebec2025lbm} (2{,}43B параметров в денойзере,
+    на базе автоэнкодера SDXL): латентный мост с параметризацией шума
+    $\sigma = 0{,}005$ и комбинированной латентной и пиксельной LPIPS-потерей
+    (вес 10). В качестве инициализации используются опубликованные веса задачи
+    \emph{relighting}, то есть при адаптации выполняется перенос между задачами.
+  \item \textbf{Глобальный I\textsuperscript{2}SB} (552{,}8M параметров,
+    чекпоинт \texttt{inpaint-freeform1020}): обучение полного денойзера в
+    режиме \texttt{inpaint\_boundary} ($\beta_{\max}=1{,}0$, \texttt{ot\_ode=true},
+    без обрезки $\hat x_0$) при 512~px и сэмплирование за $\text{NFE} \in \{1,2,4,8,16,32\}$.
+\end{itemize}
+Во всех запусках бенчмарка итоговое изображение масштабируется к исходной
+сетке и жёстко вклеивается по бинарной маске, сохраняя нетронутыми пиксели
+фона за пределами маски.
+
+\subsection{Alpha-Adaptive Bridge}
+\label{sec:method_alpha}
+
+Стандартный I2SB не различает фон, полупрозрачные и непрозрачные наложения,
+а I2SB-inpaint выбрасывает сохранившийся сигнал $(1-\alpha)X$ в
+полупрозрачных областях. В \textbf{Alpha-Adaptive Bridge} свойства моста
+адаптируются в каждом пикселе $p$ по непрерывной непрозрачности
+$\alpha(p) \in [0, 1]$.
+
+\paragraph{Попиксельное масштабирование дисперсии.}
+Зададим пространственно-неоднородное расписание диффузии:
+\begin{equation}
+  \beta_t(p) = c(\alpha(p))\,\beta_t, \qquad
+  c(\alpha) = c_{\min} + (1 - c_{\min})\,\alpha^\gamma,
+  \label{eq:var_scale}
+\end{equation}
+где по умолчанию $c_{\min} = 0$, $\gamma = 2$. Поскольку множитель $c(p)$ не
+зависит от времени $t$, он сокращается в отношениях $\sigma_t^2(p)$ и
+$\bar\sigma_t^2(p)$. Следовательно, веса среднего $\mu_{x_0}(t)$,
+$\mu_{x_1}(t)$ в \eqref{eq:i2sb_forward} и в апостериорном шаге
+\eqref{eq:i2sb_posterior} \emph{инвариантны} к $c(p)$, а дисперсия моста и
+апостериорная дисперсия масштабируются линейно:
+$v_t(p) = c(\alpha(p))\,v_t$ и
+$v_{s\mid t}(p) = c(\alpha(p))\,\sigma_s^2\sigma_\Delta^2 / \sigma_t^2$.
+В результате на фоне ($\alpha = 0$) процесс становится точно
+детерминированным, в полупрозрачных областях получает слабую стохастичность,
+а в непрозрачных ($\alpha \to 1$) переходит в полный стохастический мост.
+Кроме того, на инференсе можно включать детерминированный режим
+(\texttt{sample\_ot\_ode}): стохастический прямой проход регуляризует
+обучение, а детерминированный обратный шаг избегает дисперсии дискретизации
+при малом NFE.
+
+\paragraph{Непрерывная конечная точка моста.}
+Вместо бинарной замены на шум мы строим начальную точку $x_1$ плавно:
+\begin{equation}
+  x_1(p) = \bigl(1 - \phi(\alpha(p))\bigr)\,J(p) + \phi(\alpha(p))\,\epsilon(p),
+  \label{eq:endpoint}
+\end{equation}
+\begin{equation}
+  \phi(\alpha) = \operatorname{clip}\!\left(\frac{\alpha - \tau}{1 - \tau},\; 0,\; 1\right)^{q},
+  \label{eq:phi}
+\end{equation}
+где $\tau = 0{,}6$, $q = 2$ (по умолчанию). При $\alpha \le \tau$ имеем
+$\phi(\alpha) = 0$ и $x_1 = J$: в полупрозрачных областях сохраняется
+информация об исходном изображении $(1-\alpha)X$. При $\alpha > \tau$ точка
+$x_1$ плавно смешивается со стандартным гауссовским шумом $\epsilon$, и
+непрозрачные баннеры ($\alpha = 1$) инициализируются чистым шумом, как при
+инпейнтинге.
+
+\paragraph{Маскированное обусловливание входа.}
+На вход UNet подаётся 7-канальный тензор:
+\begin{equation}
+  u_t = \bigl[\,x_t,\;\; (1 - \phi(\alpha)) \odot J,\;\; 2\alpha - 1\,\bigr].
+  \label{eq:cond_in}
+\end{equation}
+Ослабление $J$ множителем $1 - \phi(\alpha)$ (\texttt{mask\_cond\_x1}) не даёт
+яркому цвету и тексту непрозрачных плашек просачиваться в сеть через первый
+свёрточный слой, но сохраняет прямой доступ к $J$ на полупрозрачных знаках.
+При расширении входного слоя \texttt{conv\_in} с 3 до 7 каналов веса
+добавленных каналов инициализируются нулями, чтобы сохранить предобученные
+признаки чекпоинта.
+
+\paragraph{Гейтирование выхода и избирательное расширение маски.}
+Без явного ограничения сеть слегка искажает пиксели чистого фона
+($\alpha = 0$), что сильно снижает PSNR по всему изображению. Чтобы
+гарантировать сохранность фона, выход сети умножается на пространственный
+гейт $g(\alpha) \in [0, 1]$, а вне носителя гейта состояние фиксируется:
+$x_t \leftarrow J$ там, где $g(\alpha) = 0$. Мы исследуем два варианта:
+\begin{itemize}
+  \item \emph{непрерывный гейт} (\texttt{bg\_gate=alpha}):
+    $g(\alpha) = \max\bigl(\alpha,\; \sqrt{c(\alpha)}\bigr)$, согласованный с
+    масштабом смешивания $\alpha(W-X)$ и шума моста $\sqrt{c(\alpha)}$;
+  \item \emph{бинарный гейт с избирательным расширением}
+    (\texttt{bg\_gate=mask}, \texttt{opaque\_dilate=1}):
+    \begin{equation}
+      g(\alpha) = \max\!\Bigl(\mathbb{1}[\alpha > \varepsilon_g],\;
+      \operatorname{Dilate}_1\!\bigl(\mathbb{1}[\alpha > \tau_{\text{op}}]\bigr)\Bigr),
+      \label{eq:gate_mask}
+    \end{equation}
+    где $\varepsilon_g = 0{,}02$, $\tau_{\text{op}} = 0{,}5$, а
+    $\operatorname{Dilate}_1$~--- морфологическое расширение ядром $3\times3$.
+    Расширяются \emph{только} границы непрозрачных контактов, где возникают
+    JPEG-ореолы, тогда как тонкая сетка полупрозрачных знаков не затрагивает
+    соседний фон.
+\end{itemize}
+
+\paragraph{Функция потерь.}
+Чтобы сбалансировать малую площадь водяного знака и выделить трудные
+непрозрачные участки, используется попиксельный вес:
+\begin{equation}
+  \begin{aligned}
+    w(p) &= \mathbb{1}[g(p) > 0]\Bigl(w_{\text{bg}}
+    + w_{\text{wm}}\,\mathbb{1}[\alpha(p) > \varepsilon_m] \\
+    &\quad + w_{\text{op}}\,\alpha(p)^2\Bigr),
+  \end{aligned}
+  \label{eq:loss_weight}
+\end{equation}
+с весами $w_{\text{bg}}=1$, $w_{\text{wm}}=4$, $w_{\text{op}}=2$,
+$\varepsilon_m = 0{,}02$ (при отключённом гейте индикатор
+$\mathbb{1}[g(p) > 0]$ опускается). Итоговая функция потерь объединяет
+взвешенную MSE по целевому вектору $y_t$ и вспомогательную $L_1$-потерю по
+восстановленному $\hat x_0$:
+\begin{equation}
+  \begin{aligned}
+    \mathcal{L}(\theta) &=
+    \frac{\sum_p w(p)\,\|g(p)\,\hat y_\theta(p) - y_t(p)\|_2^2}{3\sum_p w(p)} \\
+    &\quad + \lambda_{L_1}\,\frac{\sum_p w(p)\,\|\hat x_0(p) - x_0(p)\|_1}{3\sum_p w(p)}.
+  \end{aligned}
+  \label{eq:total_loss}
+\end{equation}
+Процедура инференса суммирована в \cref{alg:sampling}.
 
 \begin{algorithm}[t]
-  \caption{Сэмплирование (пример)}
+  \caption{Сэмплирование Alpha-Adaptive Bridge}
   \label{alg:sampling}
   \begin{algorithmic}[1]
-    \Require модель $\epsilon_\theta$, число шагов $T$
-    \Ensure изображение $x_0$
-    \State $x_T \sim \mathcal{N}(0, I)$
-    \For{$t = T, \dots, 1$}
-      \State $z \sim \mathcal{N}(0, I)$, если $t > 1$, иначе $z = 0$
-      \State $x_{t-1} = \frac{1}{\sqrt{\alpha_t}}\bigl(x_t - \frac{1-\alpha_t}{\sqrt{1-\bar\alpha_t}}\,\epsilon_\theta(x_t, t)\bigr) + \sigma_t z$
+    \Require изображение $J$, карта $\alpha$, сеть $\epsilon_\theta$, шаги $t_K > \dots > t_0 = 0$
+    \Ensure восстановленное изображение $\hat X$
+    \State Вычислить $\phi(\alpha)$ по \eqref{eq:phi}, $c(\alpha)$ по \eqref{eq:var_scale}, $g(\alpha)$ по \eqref{eq:gate_mask}
+    \State $x_{t_K} \gets (1 - \phi(\alpha)) \odot J + \phi(\alpha) \odot \epsilon$, \; $\epsilon \sim \mathcal{N}(0, I)$
+    \State $x_{t_K} \gets \text{where}(g > 0,\; x_{t_K},\; J)$
+    \For{$k = K, \dots, 1$}
+      \State $t \gets t_k$, \; $s \gets t_{k-1}$
+      \State $u_t \gets [\,x_t,\; (1 - \phi(\alpha)) \odot J,\; 2\alpha - 1\,]$
+      \State $\hat y \gets g(\alpha) \odot \epsilon_\theta(u_t, t)$
+      \State $\hat x_0 \gets \operatorname{clip}(x_t - \sigma_t\,\hat y,\; -1, 1)$
+      \State $x_s \gets \frac{\sigma_\Delta^2}{\sigma_t^2}\,\hat x_0 + \frac{\sigma_s^2}{\sigma_t^2}\,x_t$
+      \If{$s > 0$ \textbf{и не} \texttt{sample\_ot\_ode}}
+        \State $x_s \gets x_s + \sqrt{c(\alpha)\,\frac{\sigma_s^2\sigma_\Delta^2}{\sigma_t^2}}\,z$, \; $z \sim \mathcal{N}(0, I)$
+      \EndIf
+      \State $x_s \gets \text{where}(g > 0,\; x_s,\; J)$
     \EndFor
-    \State \Return $x_0$
+    \State \Return $\operatorname{clip}(x_0, -1, 1)$
   \end{algorithmic}
 \end{algorithm}
+
+\paragraph{Архитектура и дообучение с LoRA.}
+В качестве базовой сети берётся предобученный чекпоинт I2SB
+\texttt{inpaint-freeform2030} на базе UNet архитектуры ADM~\cite{dhariwal2021adm}
+для разрешения $256\times256$ (552{,}8M параметров, 256 базовых каналов,
+множители $(1,1,2,2,4,4)$, самовнимание на разрешениях 32, 16, 8),
+конвертированный в \texttt{UNet2DModel} из \texttt{diffusers}. Для
+эффективного дообучения применяется LoRA~\cite{hu2022lora} ранга $r = 32$
+($\alpha_{\text{LoRA}} = 32$) на проекциях внимания
+(\texttt{to\_q}, \texttt{to\_k}, \texttt{to\_v}, \texttt{to\_out.0}) с
+размороженными \texttt{conv\_in} и \texttt{conv\_out} (3{,}56M обучаемых
+параметров, 0{,}64\%). В полной конфигурации (\texttt{Conv-LoRA}) адаптеры
+также добавляются в свёрточные слои ResNet-блоков (\texttt{conv1},
+\texttt{conv2}), что увеличивает долю обучаемых параметров до 22{,}99M
+(3{,}99\%) и позволяет сети лучше восстанавливать высокочастотные локальные
+текстуры.

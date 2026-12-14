@@ -62,12 +62,20 @@ def main(config: DictConfig) -> None:
         device=device,
         cond_x1=bool(config.model.get('cond_x1', True)),
         cond_alpha=bool(config.model.get('cond_alpha', True)),
+        mask_cond_x1=bool(config.model.get('mask_cond_x1', False)),
         adaptive_variance=bool(config.model.get('adaptive_variance', True)),
         variance_gamma=float(config.model.get('variance_gamma', 2.0)),
         c_min=float(config.model.get('c_min', 0.0)),
         adaptive_endpoint=bool(config.model.get('adaptive_endpoint', True)),
         endpoint_tau=float(config.model.get('endpoint_tau', 0.6)),
         endpoint_power=float(config.model.get('endpoint_power', 2.0)),
+        bg_gate=config.model.get('bg_gate', 'none'),
+        gate_eps=float(config.model.get('gate_eps', config.model.get('mask_eps', 0.02))),
+        gate_dilate=int(config.model.get('gate_dilate', 0)),
+        opaque_dilate=int(config.model.get('opaque_dilate', 0)),
+        opaque_dilate_tau=float(config.model.get('opaque_dilate_tau', 0.5)),
+        gate_min=float(config.model.get('gate_min', 0.0)),
+        sample_ot_ode=bool(config.model.get('sample_ot_ode', False)),
         ot_ode=config.model.get('ot_ode'),
         gradient_checkpointing=bool(config.trainer.gradient_checkpointing),
         lora_config=lora_cfg,
@@ -86,9 +94,13 @@ def main(config: DictConfig) -> None:
         pct = 100.0 * trainable / total if total else 0.0
         logger.info(
             f'Model ready (cond_x1={bool(i2sb_cfg["cond_x1"])}, '
+            f'mask_cond_x1={bridge.mask_cond_x1}, '
             f'cond_alpha={bool(i2sb_cfg["cond_alpha"])}, '
             f'adaptive_var={bridge.adaptive_variance}, '
             f'adaptive_ep={bridge.adaptive_endpoint}, '
+            f'bg_gate={bridge.bg_gate}, '
+            f'opaque_dilate={bridge.opaque_dilate}, '
+            f'sample_ot_ode={bridge.sample_ot_ode}, '
             f'lora={lora_cfg is not None}): '
             f'{_format_number(trainable)} / {_format_number(total)} trainable params ({pct:.2f}%)'
         )

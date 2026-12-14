@@ -20,10 +20,11 @@ from __future__ import annotations
 import copy
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from diffusers.models.unets.unet_2d import UNet2DModel
 from peft import LoraConfig, PeftModel, get_peft_model
 from torch import nn
@@ -35,6 +36,9 @@ from .model import (
     build_i2sb_model,
     compute_gaussian_product_coef,
 )
+
+BG_GATE_MODES = ('none', 'mask', 'alpha')
+BgGateMode = Literal['none', 'mask', 'alpha']
 
 
 class AlphaAdaptiveBridge(I2SBBridge):
@@ -53,6 +57,14 @@ class AlphaAdaptiveBridge(I2SBBridge):
         adaptive_endpoint: bool = True,
         endpoint_tau: float = 0.6,
         endpoint_power: float = 2.0,
+        mask_cond_x1: bool = False,
+        bg_gate: BgGateMode = 'none',
+        gate_eps: float = 0.02,
+        gate_dilate: int = 0,
+        opaque_dilate: int = 0,
+        opaque_dilate_tau: float = 0.5,
+        gate_min: float = 0.0,
+        sample_ot_ode: bool = False,
         ot_ode: bool = True,
     ) -> None:
         super().__init__(
@@ -71,6 +83,18 @@ class AlphaAdaptiveBridge(I2SBBridge):
             raise ValueError(f'endpoint_tau must be in [0, 1), got {endpoint_tau}.')
         if endpoint_power <= 0.0:
             raise ValueError(f'endpoint_power must be positive, got {endpoint_power}.')
+        if bg_gate not in BG_GATE_MODES:
+            raise ValueError(f'bg_gate must be one of {BG_GATE_MODES}, got {bg_gate!r}.')
+        if not 0.0 <= gate_eps < 1.0:
+            raise ValueError(f'gate_eps must be in [0, 1), got {gate_eps}.')
+        if gate_dilate < 0:
+            raise ValueError(f'gate_dilate must be non-negative, got {gate_dilate}.')
+        if opaque_dilate < 0:
+            raise ValueError(f'opaque_dilate must be non-negative, got {opaque_dilate}.')
+        if not 0.0 <= opaque_dilate_tau < 1.0:
+            raise ValueError(f'opaque_dilate_tau must be in [0, 1), got {opaque_dilate_tau}.')
+        if not 0.0 <= gate_min <= 1.0:
+            raise ValueError(f'gate_min must be in [0, 1], got {gate_min}.')
 
         self.adaptive_variance = adaptive_variance
         self.variance_gamma = variance_gamma
@@ -78,6 +102,14 @@ class AlphaAdaptiveBridge(I2SBBridge):
         self.adaptive_endpoint = adaptive_endpoint
         self.endpoint_tau = endpoint_tau
         self.endpoint_power = endpoint_power
+        self.mask_cond_x1 = bool(mask_cond_x1)
+        self.bg_gate: BgGateMode = bg_gate
+        self.gate_eps = float(gate_eps)
+        self.gate_dilate = int(gate_dilate)
+        self.opaque_dilate = int(opaque_dilate)
+        self.opaque_dilate_tau = float(opaque_dilate_tau)
+        self.gate_min = float(gate_min)
+        self.sample_ot_ode = bool(sample_ot_ode)
 
     @classmethod
     def from_config(  # type: ignore[override]
@@ -91,9 +123,18 @@ class AlphaAdaptiveBridge(I2SBBridge):
         adaptive_endpoint: bool | None = None,
         endpoint_tau: float | None = None,
         endpoint_power: float | None = None,
+        mask_cond_x1: bool | None = None,
+        bg_gate: BgGateMode | None = None,
+        gate_eps: float | None = None,
+        gate_dilate: int | None = None,
+        opaque_dilate: int | None = None,
+        opaque_dilate_tau: float | None = None,
+        gate_min: float | None = None,
+        sample_ot_ode: bool | None = None,
         ot_ode: bool | None = None,
     ) -> AlphaAdaptiveBridge:
         """Construct an `AlphaAdaptiveBridge` from `i2sb_config.json` with optional overrides."""
+        resolved_bg_gate = i2sb_cfg.get('bg_gate', 'none') if bg_gate is None else bg_gate
         return cls(
             num_timesteps=int(i2sb_cfg.get('interval', 1000)),
             beta_max=float(i2sb_cfg.get('beta_max', 0.3)),
@@ -126,6 +167,36 @@ class AlphaAdaptiveBridge(I2SBBridge):
                 if endpoint_power is None
                 else float(endpoint_power)
             ),
+            mask_cond_x1=(
+                bool(i2sb_cfg.get('mask_cond_x1', False))
+                if mask_cond_x1 is None
+                else bool(mask_cond_x1)
+            ),
+            bg_gate=resolved_bg_gate,
+            gate_eps=(
+                float(i2sb_cfg.get('gate_eps', 0.02)) if gate_eps is None else float(gate_eps)
+            ),
+            gate_dilate=(
+                int(i2sb_cfg.get('gate_dilate', 0)) if gate_dilate is None else int(gate_dilate)
+            ),
+            opaque_dilate=(
+                int(i2sb_cfg.get('opaque_dilate', 0))
+                if opaque_dilate is None
+                else int(opaque_dilate)
+            ),
+            opaque_dilate_tau=(
+                float(i2sb_cfg.get('opaque_dilate_tau', 0.5))
+                if opaque_dilate_tau is None
+                else float(opaque_dilate_tau)
+            ),
+            gate_min=(
+                float(i2sb_cfg.get('gate_min', 0.0)) if gate_min is None else float(gate_min)
+            ),
+            sample_ot_ode=(
+                bool(i2sb_cfg.get('sample_ot_ode', False))
+                if sample_ot_ode is None
+                else bool(sample_ot_ode)
+            ),
             ot_ode=bool(i2sb_cfg.get('ot_ode', True)) if ot_ode is None else bool(ot_ode),
         )
 
@@ -152,6 +223,48 @@ class AlphaAdaptiveBridge(I2SBBridge):
             return corrupted
         return (1.0 - phi) * corrupted + phi * torch.randn_like(corrupted)
 
+    def _effective_alpha(self, alpha: torch.Tensor) -> torch.Tensor:
+        """Clamp `alpha` to `[0, 1]` and optionally apply morphological max-dilation."""
+        alpha_eff = alpha.float().clamp(0.0, 1.0)
+        if self.gate_dilate > 0:
+            alpha_eff = F.max_pool2d(
+                alpha_eff,
+                kernel_size=2 * self.gate_dilate + 1,
+                stride=1,
+                padding=self.gate_dilate,
+            )
+        return alpha_eff
+
+    def output_gate(self, alpha: torch.Tensor) -> torch.Tensor | None:
+        """Per-pixel gate `g(alpha) in [0, 1]` scaling UNet output to preserve clean background.
+
+        - `'none'`: returns `None` (no gating).
+        - `'mask'`: binary support `1[alpha_eff > gate_eps]` (clamped below by `gate_min`).
+        - `'alpha'`: continuous physics-consistent gate `max(alpha_eff, sqrt(c(alpha_eff)))`
+          clamped to `[gate_min, 1]`, matching both the `alpha * (W - X)` signal scale and
+          the `sqrt(c(alpha))` bridge noise scale while vanishing at clean background pixels.
+        """
+        if self.bg_gate == 'none':
+            return None
+        alpha_eff = self._effective_alpha(alpha)
+        if self.bg_gate == 'mask':
+            gate = (alpha_eff > self.gate_eps).float()
+            if self.opaque_dilate > 0:
+                opaque = (alpha.float().clamp(0.0, 1.0) > self.opaque_dilate_tau).float()
+                opaque_d = F.max_pool2d(
+                    opaque,
+                    kernel_size=2 * self.opaque_dilate + 1,
+                    stride=1,
+                    padding=self.opaque_dilate,
+                )
+                gate = torch.maximum(gate, opaque_d)
+        else:
+            c_eff = self.variance_scale(alpha_eff)
+            gate = torch.maximum(alpha_eff, c_eff.clamp_min(0.0).sqrt())
+        if self.gate_min > 0.0:
+            gate = gate.clamp(min=self.gate_min)
+        return gate.clamp(0.0, 1.0)
+
     def q_sample_adaptive(
         self,
         step: torch.Tensor,
@@ -167,6 +280,10 @@ class AlphaAdaptiveBridge(I2SBBridge):
         c_map = self.variance_scale(alpha).to(dtype=xt.dtype)
         if self.adaptive_variance or not self.ot_ode:
             xt = xt + torch.sqrt((c_map * var).clamp_min(0.0)) * torch.randn_like(xt)
+        if self.bg_gate != 'none' and self.gate_min == 0.0:
+            gate = self.output_gate(alpha)
+            assert gate is not None
+            xt = torch.where(gate > 0.0, xt, x1.to(dtype=xt.dtype))
         return xt
 
     def p_posterior_adaptive(
@@ -176,6 +293,7 @@ class AlphaAdaptiveBridge(I2SBBridge):
         x_n: torch.Tensor,
         pred_x0: torch.Tensor,
         alpha: torch.Tensor,
+        ot_ode: bool | None = None,
     ) -> torch.Tensor:
         """Sample `x_{prev_step}` from the per-pixel posterior `p(x_prev | x_step, pred_x0, alpha)`."""
         std_n = self.std_fwd[step]
@@ -183,23 +301,33 @@ class AlphaAdaptiveBridge(I2SBBridge):
         std_delta = torch.sqrt(torch.clamp(std_n**2 - std_prev**2, min=1e-12))
         mu_x0, mu_xn, var = compute_gaussian_product_coef(std_prev, std_delta)
         xt_prev = mu_x0 * pred_x0 + mu_xn * x_n
-        if prev_step > 0 and (self.adaptive_variance or not self.ot_ode):
+        use_ot_ode = self.sample_ot_ode if ot_ode is None else ot_ode
+        if prev_step > 0 and not use_ot_ode and (self.adaptive_variance or not self.ot_ode):
             c_map = self.variance_scale(alpha).to(dtype=xt_prev.dtype)
             xt_prev = xt_prev + torch.sqrt((c_map * var).clamp_min(0.0)) * torch.randn_like(xt_prev)
         return xt_prev
 
-    @staticmethod
     def build_model_input(
+        self,
         xt: torch.Tensor,
         corrupted: torch.Tensor,
         alpha: torch.Tensor,
         cond_x1: bool = True,
         cond_alpha: bool = True,
     ) -> torch.Tensor:
-        """Concatenate `[xt, (corrupted), (2*alpha - 1)]` along the channel dimension."""
+        """Concatenate `[xt, (cond_corrupted), (2*alpha - 1)]` along the channel dimension.
+
+        When `self.mask_cond_x1` is enabled, `corrupted` is weighted by `1 - phi(alpha)` so
+        opaque overlays (`alpha -> 1`) are attenuated to neutral `0` instead of leaking raw
+        banner colors/text through `conv_in`.
+        """
         parts = [xt]
         if cond_x1:
-            parts.append(corrupted)
+            if self.mask_cond_x1:
+                phi = self.endpoint_mix(alpha).to(dtype=corrupted.dtype)
+                parts.append((1.0 - phi) * corrupted)
+            else:
+                parts.append(corrupted)
         if cond_alpha:
             parts.append(alpha.float().clamp(0.0, 1.0) * 2.0 - 1.0)
         return torch.cat(parts, dim=1) if len(parts) > 1 else xt
@@ -214,11 +342,15 @@ class AlphaAdaptiveBridge(I2SBBridge):
         cond_x1: bool = True,
         cond_alpha: bool = True,
         clip_denoised: bool = True,
+        sample_ot_ode: bool | None = None,
         autocast_fn: Any = nullcontext,
     ) -> torch.Tensor:
         """Run reverse Alpha-Adaptive Bridge sampling from `corrupted` and `alpha`."""
         steps = np.linspace(0, self.num_timesteps - 1, nfe + 1, dtype=int).tolist()
         xt = self.prepare_endpoint(corrupted, alpha)
+        gate = self.output_gate(alpha)
+        if gate is not None and self.gate_min == 0.0:
+            xt = torch.where(gate > 0.0, xt, corrupted.to(dtype=xt.dtype))
         batch_size = corrupted.shape[0]
         model_dtype = next((p.dtype for p in unet.parameters()), corrupted.dtype)
         for prev_step, step in zip(reversed(steps[:-1]), reversed(steps[1:]), strict=True):
@@ -229,8 +361,15 @@ class AlphaAdaptiveBridge(I2SBBridge):
             ).to(dtype=model_dtype)
             with autocast_fn():
                 pred = unet(model_in, timesteps).sample
-            pred_x0 = self.predict_x0(step_t, xt, pred.float(), clip_denoised=clip_denoised)
-            xt = self.p_posterior_adaptive(prev_step, step, xt, pred_x0, alpha)
+            pred_f = pred.float()
+            if gate is not None:
+                pred_f = pred_f * gate
+            pred_x0 = self.predict_x0(step_t, xt, pred_f, clip_denoised=clip_denoised)
+            xt = self.p_posterior_adaptive(
+                prev_step, step, xt, pred_x0, alpha, ot_ode=sample_ot_ode
+            )
+            if gate is not None and self.gate_min == 0.0:
+                xt = torch.where(gate > 0.0, xt, corrupted.to(dtype=xt.dtype))
         return xt.clamp(-1.0, 1.0)
 
 
@@ -240,12 +379,20 @@ def build_alpha_adaptive_for_training(
     *,
     cond_x1: bool = True,
     cond_alpha: bool = True,
+    mask_cond_x1: bool = False,
     adaptive_variance: bool = True,
     variance_gamma: float = 2.0,
     c_min: float = 0.0,
     adaptive_endpoint: bool = True,
     endpoint_tau: float = 0.6,
     endpoint_power: float = 2.0,
+    bg_gate: BgGateMode = 'none',
+    gate_eps: float = 0.02,
+    gate_dilate: int = 0,
+    opaque_dilate: int = 0,
+    opaque_dilate_tau: float = 0.5,
+    gate_min: float = 0.0,
+    sample_ot_ode: bool = False,
     ot_ode: bool | None = None,
     gradient_checkpointing: bool = False,
     lora_config: LoraConfig | None = None,
@@ -263,6 +410,14 @@ def build_alpha_adaptive_for_training(
         adaptive_endpoint=adaptive_endpoint,
         endpoint_tau=endpoint_tau,
         endpoint_power=endpoint_power,
+        mask_cond_x1=mask_cond_x1,
+        bg_gate=bg_gate,
+        gate_eps=gate_eps,
+        gate_dilate=gate_dilate,
+        opaque_dilate=opaque_dilate,
+        opaque_dilate_tau=opaque_dilate_tau,
+        gate_min=gate_min,
+        sample_ot_ode=sample_ot_ode,
         ot_ode=ot_ode,
     )
 
@@ -271,12 +426,20 @@ def build_alpha_adaptive_for_training(
             'bridge_type': 'alpha_adaptive',
             'cond_x1': bool(cond_x1),
             'cond_alpha': bool(cond_alpha),
+            'mask_cond_x1': bridge.mask_cond_x1,
             'adaptive_variance': bridge.adaptive_variance,
             'variance_gamma': bridge.variance_gamma,
             'c_min': bridge.c_min,
             'adaptive_endpoint': bridge.adaptive_endpoint,
             'endpoint_tau': bridge.endpoint_tau,
             'endpoint_power': bridge.endpoint_power,
+            'bg_gate': bridge.bg_gate,
+            'gate_eps': bridge.gate_eps,
+            'gate_dilate': bridge.gate_dilate,
+            'opaque_dilate': bridge.opaque_dilate,
+            'opaque_dilate_tau': bridge.opaque_dilate_tau,
+            'gate_min': bridge.gate_min,
+            'sample_ot_ode': bridge.sample_ot_ode,
             'ot_ode': bridge.ot_ode,
         }
     )

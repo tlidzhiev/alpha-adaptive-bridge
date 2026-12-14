@@ -3,6 +3,8 @@ checkpoint_path: checkpoints/inpaint-freeform2030
 # UNet input conditioning: [xt, (corrupted J), (2*alpha - 1)] -> 7 channels by default
 cond_x1: true
 cond_alpha: true
+# Attenuate opaque overlays in cond_x1 via (1 - phi(alpha)) * J to prevent banner color leakage
+mask_cond_x1: true
 
 # Per-pixel bridge variance: c(alpha) = c_min + (1 - c_min) * alpha**variance_gamma
 adaptive_variance: true
@@ -14,6 +16,15 @@ adaptive_endpoint: true
 endpoint_tau: 0.6
 endpoint_power: 2.0
 
+# Output/background gating: 'none' | 'mask' (binary alpha > gate_eps) | 'alpha' (continuous residual gate)
+bg_gate: mask
+gate_eps: 0.02
+gate_dilate: 0
+opaque_dilate: 0
+opaque_dilate_tau: 0.5
+gate_min: 0.0
+sample_ot_ode: false
+
 # Fallback when adaptive_variance is false (null = inherit from checkpoint's i2sb_config.json)
 ot_ode: null
 
@@ -22,6 +33,7 @@ mask_eps: 0.02
 loss_bg_weight: 1.0
 loss_wm_weight: 4.0
 loss_opaque_weight: 2.0
+loss_x0_l1_weight: 0.0
 alpha_jitter: 0.0
 
 clip_denoised: true

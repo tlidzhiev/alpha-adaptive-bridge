@@ -58,6 +58,7 @@ class AlphaAdaptiveTrainer(BaseTrainer):
         self.loss_bg_weight = float(config.model.get('loss_bg_weight', 1.0))
         self.loss_wm_weight = float(config.model.get('loss_wm_weight', 4.0))
         self.loss_opaque_weight = float(config.model.get('loss_opaque_weight', 2.0))
+        self.loss_x0_l1_weight = float(config.model.get('loss_x0_l1_weight', 0.0))
         self.alpha_jitter = float(config.model.get('alpha_jitter', 0.0))
 
         self.t_min = int(self.cfg_trainer.t_min)
@@ -97,11 +98,22 @@ class AlphaAdaptiveTrainer(BaseTrainer):
         )
         timesteps = self.bridge.noise_levels[step_t]
         weight = self._alpha_loss_weight(gt_alpha)
+        gate = self.bridge.output_gate(alpha)
+        if gate is not None and self.bridge.gate_min == 0.0:
+            weight = weight * (gate > 0.0).float()
 
         with self.autocast():
             pred = self.model(model_in, timesteps).sample
-            sq_err = (pred.float() - target.float()).square()
-            loss = (sq_err * weight).mean() / weight.mean().clamp_min(1e-6)
+            pred_f = pred.float()
+            if gate is not None:
+                pred_f = pred_f * gate
+            sq_err = (pred_f - target.float()).square()
+            denom = (weight.sum() * sq_err.shape[1]).clamp_min(1e-6)
+            loss = (sq_err * weight).sum() / denom
+            if self.loss_x0_l1_weight > 0.0:
+                pred_x0 = self.bridge.predict_x0(step_t, xt.float(), pred_f, clip_denoised=False)
+                l1_err = (pred_x0 - x0.float()).abs()
+                loss = loss + self.loss_x0_l1_weight * ((l1_err * weight).sum() / denom)
         return {'loss': loss}
 
     def _eval_forward(self, batch: dict[str, Any]) -> dict[str, Any]:
